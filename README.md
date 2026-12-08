@@ -2,6 +2,8 @@
 
 DocLab 是面向学习与研究的 Web 文档工作台。支持 PDF 管理与阅读、原文检索、页面处理、OCR 和知识笔记。接入兼容模型后，可在阅读时流式问答、总结、解释或翻译选区。
 
+**v0.1.0** 已验证原生生产模式、Docker Compose、三种浏览器引擎及 DeepSeek 接入。 [发布验收记录](docs/verification.md)
+
 ## 本地启动
 
 需要 Linux、macOS 或 WSL、Python 3.12、uv，以及支持 Vite 8 的 Node.js（建议 24 LTS）。
@@ -50,6 +52,14 @@ export DOCLAB_AI_BASE_URL="https://your-provider.example/v1"
 export DOCLAB_AI_MODEL="your-chat-model"
 # 如服务要求密钥，在后端环境设置 DOCLAB_AI_API_KEY。
 uv run uvicorn doclab.main:app --host 127.0.0.1 --port 8000
+```
+
+如果终端已经设置 `DEEPSEEK_API_KEY`，可以使用已实测的 `deepseek-flash`。在启动后端或运行 `docker compose up` 前，执行以下配置。密钥保留在进程环境中。 [DeepSeek API 文档](https://api-docs.deepseek.com/)
+
+```bash
+export DOCLAB_AI_BASE_URL="https://api.deepseek.com"
+export DOCLAB_AI_MODEL="deepseek-flash"
+export DOCLAB_AI_API_KEY="${DEEPSEEK_API_KEY:?请先设置 DEEPSEEK_API_KEY}"
 ```
 
 界面显示目标服务地址。确认后，提问发送问题和最多 8 个检索片段，续问时附带同一范围内最近两轮问答。总结最多发送 12 个片段，长文档均匀抽样并显示覆盖范围。选区解释和翻译仅发送经索引校验的本页选区，最多 500 个字符。生成完成的回答及引用写入 SQLite，可在「会话历史」回放。
