@@ -1,0 +1,268 @@
+% !TeX program = xelatex
+% 在 report/ 下运行 latexmk -xelatex course-report.tex。
+% 先修改“封面信息”，再用实际报告内容替换正文中的 \TemplateNote。
+% 将项目图表和截图存入 figures/，文件名与正文中的 \ReportFigure 一致。
+\documentclass[UTF8,a4paper,zihao=-4,fontset=fandol]{ctexart}
+
+% 原 Word 模板为 A4，左右 1.25 英寸，上下 1 英寸。
+\usepackage[left=31.75mm,right=31.75mm,top=25.4mm,bottom=25.4mm,footskip=22bp]{geometry}
+\usepackage{graphicx}
+\usepackage{array,tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[section]{placeins}
+\usepackage{tocloft}
+\usepackage[hidelinks]{hyperref}
+
+% 优先采用 Word 模板的字体。缺少相应字体时使用 TeX Live 自带字体。
+\IfFontExistsTF{Times New Roman}
+  {\setmainfont{Times New Roman}}
+  {\setmainfont{TeX Gyre Termes}}
+\IfFontExistsTF{SimSun}{\setCJKmainfont[AutoFakeBold]{SimSun}\setCJKfamilyfont{zhsong}[AutoFakeBold]{SimSun}}{}
+\IfFontExistsTF{SimHei}{\setCJKfamilyfont{zhhei}{SimHei}}{}
+
+\ctexset{
+  section = {
+    name = {,.},
+    number = \arabic{section},
+    aftername = \quad,
+    format = \heiti\bfseries\zihao{-4},
+    beforeskip = 6bp,
+    afterskip = 6bp
+  },
+  subsection = {
+    name = {,.},
+    number = \thesection.\arabic{subsection},
+    aftername = \quad,
+    format = \heiti\bfseries\zihao{-4},
+    beforeskip = 6bp,
+    afterskip = 6bp
+  },
+  subsubsection = {
+    name = {,},
+    number = \thesubsection.\arabic{subsubsection},
+    aftername = \quad,
+    format = \heiti\bfseries\zihao{-4},
+    beforeskip = 6bp,
+    afterskip = 6bp
+  }
+}
+
+\setlength{\parindent}{2\ccwd}
+\setlength{\parskip}{10bp}
+\setlength{\textfloatsep}{12bp plus 2bp minus 2bp}
+\setlength{\intextsep}{10bp plus 2bp minus 2bp}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{1}
+\raggedbottom
+
+\renewcommand{\contentsname}{目录}
+\renewcommand{\listfigurename}{图目录}
+\renewcommand{\listtablename}{表目录}
+\renewcommand{\cftsecfont}{\normalfont}
+\renewcommand{\cftsecpagefont}{\normalfont}
+\renewcommand{\cftsecleader}{\cftdotfill{\cftdotsep}}
+\setlength{\cftbeforesecskip}{7bp}
+\setlength{\cftsecnumwidth}{2em}
+\renewcommand{\cfttoctitlefont}{\hfill\heiti\zihao{4}}
+\renewcommand{\cftloftitlefont}{\hfill\heiti\zihao{4}}
+\renewcommand{\cftlottitlefont}{\hfill\heiti\zihao{4}}
+\renewcommand{\cftaftertoctitle}{\hfill}
+\renewcommand{\cftafterloftitle}{\hfill}
+\renewcommand{\cftafterlottitle}{\hfill}
+\renewcommand{\cftfigpresnum}{图\,}
+\renewcommand{\cfttabpresnum}{表\,}
+\setlength{\cftfignumwidth}{3em}
+\setlength{\cfttabnumwidth}{3em}
+\setlength{\cftfigindent}{0pt}
+\setlength{\cfttabindent}{0pt}
+\captionsetup{font={small},labelsep=quad,justification=centering}
+
+% 封面信息。保留的校徽取自所附 Word 文件。
+\newcommand{\SchoolName}{网络空间安全学院}
+\newcommand{\CourseName}{Web 应用开发}
+\newcommand{\ReportTitle}{DocLab——AI 智能文档处理工作台}
+\newcommand{\MemberOne}{（学号 1）\quad（姓名 1）}
+\newcommand{\MemberTwo}{（学号 2）\quad（姓名 2）}
+\newcommand{\MemberThree}{（学号 3）\quad（姓名 3）}
+\newcommand{\TeacherName}{梁刚}
+\newcommand{\SubmissionDate}{\ReportBlank{2em} 年 \ReportBlank{1.3em} 月 \ReportBlank{1.3em} 日}
+\hypersetup{pdftitle={\CourseName\space 课程结业报告}}
+
+\newcommand{\ReportBlank}[1]{\rule[-0.12em]{#1}{0.35bp}}
+\newcommand{\CoverLine}[1]{%
+  \parbox[t]{90mm}{\raggedright #1\par\kern1bp\hrule height0.35bp}%
+}
+\newcommand{\TemplateNote}[1]{\par 【填写提示】#1\par}
+\newcommand{\ReportFigure}[3]{%
+  \begin{figure}[htbp]
+    \centering
+    \IfFileExists{#1}{%
+      \includegraphics[width=0.88\linewidth,height=0.36\textheight,keepaspectratio]{#1}%
+    }{%
+      \fbox{\parbox[c][36mm][c]{0.80\linewidth}{%
+        \centering\zihao{5} 在此插入#2\par
+        \smallskip\texttt{\detokenize{#1}}%
+      }}%
+    }
+    \caption{#2}
+    \label{#3}
+  \end{figure}%
+}
+
+\begin{document}
+\pagestyle{plain}
+\hypersetup{pageanchor=false}
+
+\begin{titlepage}
+  \centering\setlength{\parskip}{0pt}
+  \vspace*{9mm}
+  \includegraphics[width=82.5mm]{assets/university-emblem.jpg}\par
+  \vspace{4mm}
+  {\heiti\fontsize{26bp}{32bp}\selectfont%
+    \SchoolName\par
+    \CourseName\par
+    课程结业报告\par
+  }
+  \vspace{9mm}
+  {\zihao{4}\renewcommand{\arraystretch}{1.25}%
+    \begin{tabular}{@{}r@{\hspace{3mm}}l@{}}
+      项目成员： & \CoverLine{\MemberOne} \\[4mm]
+                & \CoverLine{\MemberTwo} \\[4mm]
+                & \CoverLine{\MemberThree} \\[4mm]
+      报告题目： & \CoverLine{\ReportTitle} \\[4mm]
+      任课教师： & \CoverLine{\TeacherName} \\[4mm]
+      提交日期： & \CoverLine{\SubmissionDate}
+    \end{tabular}\par
+  }
+  \vfill
+\end{titlepage}
+
+\pagenumbering{roman}
+\hypersetup{pageanchor=true}
+\tableofcontents
+\clearpage
+\listoffigures
+\clearpage
+\listoftables
+\clearpage
+
+\pagenumbering{arabic}
+% 小四宋体，20 磅行距，常规段间各计半行的段前和段后间距。
+\songti\fontsize{12bp}{20bp}\selectfont
+
+\section{选题背景}
+\TemplateNote{说明选题与本组技术兴趣、课程知识点之间的联系。可从实际使用场景、希望深入掌握的 Web 技术和拟实现的功能入手，并举例说明如何通过项目验证学习成果。}
+
+\section{系统分析与设计}
+
+\subsection{需求分析}
+\TemplateNote{说明目标用户、使用情境和典型操作流程，分别描述功能需求与非功能需求。涉及性能、并发量或兼容性时，写明目标与测试条件。}
+
+\subsection{系统架构}
+\TemplateNote{说明所采用的架构模式及选型理由，描述前端、后端和数据层各自的职责，以及它们之间的数据流。结合图\ref{fig:architecture}与图\ref{fig:flow}解释一个核心业务流程。}
+
+\ReportFigure{figures/architecture.pdf}{系统架构图}{fig:architecture}
+\ReportFigure{figures/flow.pdf}{系统流程图}{fig:flow}
+
+\begin{table}[htbp]
+  \centering
+  \caption{本项目技术栈选型表}
+  \label{tab:stack}
+  \begin{tabularx}{\textwidth}{|l|X|l|X|}
+    \hline
+    \textbf{层级} & \textbf{技术选择} & \textbf{版本} & \textbf{应用场景} \\ \hline
+    前端 & 待填写 & 待填写 & 待填写 \\ \hline
+    后端 & 待填写 & 待填写 & 待填写 \\ \hline
+    数据库 & 待填写 & 待填写 & 待填写 \\ \hline
+    开发工具 & 待填写 & 待填写 & 待填写 \\ \hline
+  \end{tabularx}
+\end{table}
+
+\FloatBarrier
+\subsection{数据持久化设计}
+\TemplateNote{介绍数据库和文件存储方式。结合图\ref{fig:er}说明核心实体、关联、主外键与约束，有索引、事务或数据迁移时说明其作用。}
+
+\ReportFigure{figures/er.pdf}{项目 ER 图}{fig:er}
+
+\section{技术实现}
+
+\subsection{技术选型}
+\TemplateNote{结合表\ref{tab:stack}说明主要技术在项目中的应用场景与取舍，例如前端状态管理、接口请求、文件处理和数据库迁移。}
+
+\subsection{功能模块开发}
+
+\subsubsection{核心模块一（待替换）}
+\TemplateNote{写明模块入口、主要交互、接口处理过程及异常反馈。可用流程图或界面截图说明实现。}
+
+\subsubsection{核心模块二（待替换）}
+\TemplateNote{描述另一个核心模块的实现，说明与其他模块的数据关系和可验证的边界条件。模块数量可按项目实际情况增减。}
+
+\section{项目成果和项目展示}
+
+\subsection{界面展示}
+\TemplateNote{概述界面布局、视觉风格与响应式设计。按演示顺序替换以下截图，并用文字说明每个界面的用途及主要操作。}
+
+\ReportFigure{figures/workspace.png}{工作台界面}{fig:workspace}
+\ReportFigure{figures/core-feature.png}{核心功能界面}{fig:feature}
+\ReportFigure{figures/result.png}{结果展示界面}{fig:result}
+
+\FloatBarrier
+\subsection{功能测试结果}
+\TemplateNote{记录测试环境、操作或输入、预期结果与实测结果。可按功能、兼容性和性能组织。用已完成的测试填写下表。}
+
+\begin{table}[htbp]
+  \centering
+  \caption{功能测试记录}
+  \label{tab:tests}
+  \begin{tabularx}{\textwidth}{|l|X|X|X|}
+    \hline
+    \textbf{编号} & \textbf{场景与操作} & \textbf{预期结果} & \textbf{实测结果} \\ \hline
+    T01 & 待填写 & 待填写 & 待填写 \\ \hline
+    T02 & 待填写 & 待填写 & 待填写 \\ \hline
+    T03 & 待填写 & 待填写 & 待填写 \\ \hline
+  \end{tabularx}
+\end{table}
+
+\section{课程心得体会}
+\TemplateNote{结合个人分工与实际经历，说明遇到的问题、解决过程、对课程知识的新认识，以及有待改进的地方。}
+
+\clearpage
+
+% 保留原模板的教师评语、签字、日期及成绩栏。
+{\zihao{5}\setlength{\parindent}{0pt}\setlength{\parskip}{4bp}%
+\noindent\begin{tabularx}{\textwidth}{|p{30mm}|X|}
+\hline
+\multicolumn{2}{|c|}{\rule[-3bp]{0pt}{16bp}\heiti\zihao{4} 报\ 告\ 评\ 语} \\
+\hline
+\multicolumn{2}{|p{\dimexpr\textwidth-2\tabcolsep-2\arrayrulewidth\relax}|}{%
+  小组成员共计（\ReportBlank{2em}）人，其中 \ReportBlank{1.5em} 人到场，
+  \ReportBlank{1.5em} 人缺席。\par
+  项目展示主题为 \ReportBlank{24em}。\par
+  小组成员分工 \ReportBlank{5em}，演示中配合 \ReportBlank{3em}、衔接 \ReportBlank{3em}。\par
+  项目界面设计 \ReportBlank{5em}，视觉效果 \ReportBlank{4em}。\par
+  课程基本要求完成情况 \ReportBlank{20em}。\par
+  项目展示与课程知识点覆盖情况 \ReportBlank{22em}。\par
+  功能方面 \ReportBlank{30em}。\par
+  \textbf{综合评价}\par
+  \vspace*{48mm}
+  \hfill 教师签字：\ReportBlank{6em}\par
+  \hfill 日\qquad 期：\ReportBlank{6em}\par
+  \vspace{2mm}
+} \\
+\hline
+\centering\heiti\rule[-4bp]{0pt}{20bp} 成\ 绩 & \\
+\hline
+\end{tabularx}\par
+
+\vspace{5mm}
+\textbf{报告格式要求}\par
+\begin{itemize}[leftmargin=2em,topsep=3bp,itemsep=3bp,parsep=0pt]
+  \item 该课程以课程报告的形式作为期末考核方式。
+  \item 课程设计报告应包含项目立项意义、项目概要设计、项目详细设计、项目测试和课程心得体会。
+  \item 按给定模板排版，用文字和截图说明，打印采用双面打印。
+  \item 以小组为单位提交纸质报告一份和课程网站规定的电子材料。教师评分时进行抄袭认定，如有雷同，作 0 分处理。
+\end{itemize}
+}
+
+\end{document}

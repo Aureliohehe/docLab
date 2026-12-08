@@ -1,0 +1,103 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Activity, ArrowUpFromLine, BookOpen, Files, FolderOpen, House, NotebookPen, PanelTop, Search, Settings, ShieldCheck, Wrench } from 'lucide-vue-next'
+import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
+import { useWorkspace } from './store'
+import { message } from './api'
+import UploadDialog from './components/UploadDialog.vue'
+import { dark } from './theme'
+
+const router = useRouter()
+const route = useRoute()
+const store = useWorkspace()
+const ready = ref(false)
+const error = ref('')
+const uploading = ref(false)
+const nav = [
+  { name: 'home', path: '/', label: '工作台', icon: House },
+  { name: 'library', path: '/library', label: '文档库', icon: FolderOpen },
+  { name: 'tools', path: '/tools', label: '文档工具', icon: Wrench },
+  { name: 'tasks', path: '/tasks', label: '任务记录', icon: Activity },
+  { name: 'notes', path: '/notes', label: '知识笔记', icon: NotebookPen },
+  { name: 'settings', path: '/settings', label: '设置', icon: Settings },
+]
+const current = computed(() => route.name === 'reader' ? '文档阅读' : nav.find((item) => item.name === route.name)?.label)
+const workspaceState = computed(() => ready.value ? '本地工作区' : error.value ? '连接失败' : '正在连接')
+
+function search() {
+  void router.push({ name: 'library', query: { focus: 'search' } }).then(() => {
+    document.querySelector<HTMLInputElement>('#library-search')?.focus()
+  })
+}
+
+function shortcut(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !uploading.value) {
+    event.preventDefault()
+    search()
+  }
+}
+
+async function start() {
+  error.value = ''
+  try {
+    await store.initialize()
+    ready.value = true
+  } catch (cause) {
+    error.value = message(cause)
+  }
+}
+
+provide('open-upload', () => { uploading.value = true })
+onMounted(() => {
+  void start()
+  window.addEventListener('keydown', shortcut)
+})
+onUnmounted(() => window.removeEventListener('keydown', shortcut))
+</script>
+
+<template>
+  <NConfigProvider :theme="dark ? darkTheme : null" :locale="zhCN" :theme-overrides="{ common: { primaryColor: '#16725b' } }">
+    <NMessageProvider>
+      <div class="shell">
+        <aside class="sidebar">
+          <RouterLink class="brand" to="/">
+            <span class="brand-mark"><BookOpen :size="21" /></span>
+            <span>DocLab<span class="brand-dot">.</span><small>智能文档工作台</small></span>
+          </RouterLink>
+          <div class="nav-label">工作区</div>
+          <nav aria-label="主导航">
+            <RouterLink v-for="item in nav" :key="item.name" :to="item.path" :aria-label="item.label"
+              :class="{ 'nav-current': route.name === item.name || item.name === 'library' && route.name === 'reader' }">
+              <component :is="item.icon" :size="19" /> <span>{{ item.label }}</span>
+            </RouterLink>
+          </nav>
+          <div class="sidebar-bottom">
+            <button class="theme-button" type="button" @click="dark = !dark">
+              <PanelTop :size="17" /> {{ dark ? '切换浅色' : '切换深色' }}
+            </button>
+            <div class="local-status"><ShieldCheck :size="18" /><span>{{ workspaceState }}</span><i v-if="ready"></i></div>
+          </div>
+        </aside>
+        <div class="main-shell">
+          <header class="topbar">
+            <RouterLink class="mobile-brand" to="/" aria-label="DocLab 首页"><BookOpen :size="19" /></RouterLink>
+            <div class="breadcrumb"><Files :size="16" /><span>工作区</span><span class="slash">/</span><strong>{{ current }}</strong></div>
+            <div class="top-actions">
+              <button class="search-trigger" aria-label="搜索文档" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
+              <button class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
+            </div>
+          </header>
+          <main :class="['main-content', { 'reader-content': route.name === 'reader' }]">
+            <RouterView v-if="ready" :key="route.path" />
+            <div v-else-if="error" class="empty card">
+              <h1>无法打开工作区</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>
+            </div>
+            <p v-else class="loading" role="status">正在开启工作区…</p>
+          </main>
+        </div>
+      </div>
+      <UploadDialog v-model:open="uploading" />
+    </NMessageProvider>
+  </NConfigProvider>
+</template>
