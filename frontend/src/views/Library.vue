@@ -130,20 +130,22 @@ async function save() {
       </div>
     </div>
     <NModal :show="Boolean(dialog)" :mask-closable="!saving" :close-on-esc="!saving" @update:show="!$event && (dialog = null)">
-      <form class="modal card" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title" @submit.prevent="save">
-        <div class="section-head">
-          <h2 id="library-dialog-title">{{ dialog === 'folder' ? '新建文件夹' : dialog === 'edit' ? '编辑文档' : '删除文档' }}</h2>
-          <button type="button" class="icon-btn" aria-label="关闭" :disabled="saving" @click="dialog = null"><X :size="20" /></button>
-        </div>
-        <label v-if="dialog !== 'delete'" class="field">{{ dialog === 'folder' ? '文件夹名称' : '文件名' }}<input v-model="name" required :maxlength="dialog === 'folder' ? 60 : 180" /></label>
-        <template v-if="dialog === 'edit'">
-          <label class="field">文件夹<select v-model="selectedFolder" aria-label="文件夹"><option value="">未分类</option><option v-for="group in store.folders" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
-          <label class="field">标签<input v-model="tagsText" maxlength="400" placeholder="用逗号分隔多个标签" /></label>
-        </template>
-        <p v-if="dialog === 'delete'">将永久删除「{{ selected?.name }}」及其文档库记录。</p>
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <div class="dialog-actions"><button type="button" class="button" :disabled="saving" @click="dialog = null">取消</button><button class="button" :class="dialog === 'delete' ? 'danger' : 'primary'" :disabled="saving">{{ saving ? '正在保存…' : dialog === 'delete' ? '确认删除' : '保存' }}</button></div>
-      </form>
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title">
+        <form class="modal-form" @submit.prevent="save">
+          <div class="section-head">
+            <h2 id="library-dialog-title">{{ dialog === 'folder' ? '新建文件夹' : dialog === 'edit' ? '编辑文档' : '删除文档' }}</h2>
+            <button type="button" class="icon-btn" aria-label="关闭" :disabled="saving" @click="dialog = null"><X :size="20" /></button>
+          </div>
+          <label v-if="dialog !== 'delete'" class="field">{{ dialog === 'folder' ? '文件夹名称' : '文件名' }}<input v-model="name" required :maxlength="dialog === 'folder' ? 60 : 180" /></label>
+          <template v-if="dialog === 'edit'">
+            <label class="field">文件夹<select v-model="selectedFolder" aria-label="文件夹"><option value="">未分类</option><option v-for="group in store.folders" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
+            <label class="field">标签<input v-model="tagsText" maxlength="400" placeholder="用逗号分隔多个标签" /></label>
+          </template>
+          <p v-if="dialog === 'delete'">将永久删除「{{ selected?.name }}」及其文档库记录。</p>
+          <p v-if="error" class="error" role="alert">{{ error }}</p>
+          <div class="dialog-actions"><button type="button" class="button" :disabled="saving" @click="dialog = null">取消</button><button class="button" :class="dialog === 'delete' ? 'danger' : 'primary'" :disabled="saving">{{ saving ? '正在保存…' : dialog === 'delete' ? '确认删除' : '保存' }}</button></div>
+        </form>
+      </div>
     </NModal>
   </div>
 </template>

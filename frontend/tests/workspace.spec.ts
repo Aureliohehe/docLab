@@ -1,6 +1,18 @@
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import AxeBuilder from '@axe-core/playwright'
+
+async function capture(page: Page, name: string) {
+  const directory = process.env.DOCLAB_REPORT_SCREENSHOTS
+  if (directory && test.info().project.name === 'chromium') {
+    mkdirSync(directory, { recursive: true })
+    await page.screenshot({ path: join(directory, name + '.png'), animations: 'disabled' })
+  }
+}
 
 test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   const errors: string[] = []
@@ -10,14 +22,21 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
     cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
   })
 
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
+  if (process.env.DOCLAB_E2E_PRODUCTION === '1') {
+    const font = await page.request.get('/pdfjs/standard_fonts/LiberationSans-Bold.ttf')
+    expect(font.ok()).toBe(true)
+  }
   await expect(page.getByRole('heading', { name: '文档工作台' })).toBeVisible()
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await expect(page.getByRole('link', { name: 'course-research.pdf', exact: true })).toBeVisible()
+  await capture(page, 'workspace')
   await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
   await page.getByRole('button', { name: '新建文件夹' }).click()
   await page.getByLabel('文件夹名称').fill('课程论文')
+  await expect(page.getByLabel('文件夹名称')).toHaveValue('课程论文')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
   await page.getByRole('button', { name: '编辑 course-research.pdf' }).click()
@@ -48,6 +67,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByLabel('页码范围').fill('3')
   await page.getByRole('button', { name: '开始处理' }).click()
   await expect(page.getByText('已完成')).toBeVisible()
+  await capture(page, 'result')
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: /extract.pdf/ }).click()
   expect((await download).suggestedFilename()).toBe('extract.pdf')
@@ -104,6 +124,10 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('1')
   await assistant.getByRole('button', { name: '查看引用 S1，第 2 页' }).click()
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2')
+  if (process.env.DOCLAB_REPORT_SCREENSHOTS) {
+    await assistant.getByRole('button', { name: '查看引用 S1，第 2 页' }).scrollIntoViewIfNeeded()
+    await capture(page, 'core-feature')
+  }
   await assistant.getByRole('combobox', { name: '检索范围' }).selectOption('all')
   await assistant.getByRole('button', { name: '总结', exact: true }).click()
   await expect(assistant.getByRole('heading', { name: '文档总结' })).toBeVisible()
@@ -114,7 +138,8 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await expect(page.getByRole('article').getByText('已完成')).toBeVisible()
 })
 
-test('刷新后回放会话，将译文整理为 Markdown 笔记并回到原文', async ({ page }, testInfo) => {
+test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', async ({ page }, testInfo) => {
+  test.setTimeout(45000)
   const pdf = testInfo.outputPath('knowledge-research.pdf')
   execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'DocLab Knowledge Research'], {
     cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
@@ -163,6 +188,38 @@ test('刷新后回放会话，将译文整理为 Markdown 笔记并回到原文'
   await expect(page.getByText('笔记已保存。')).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: '我的整理', exact: true })).toBeVisible()
+  await capture(page, 'notes')
   await page.getByRole('link', { name: '第 2 页', exact: true }).click()
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2')
+  await page.getByRole('link', { name: '提取页面', exact: true }).click()
+  await page.getByLabel('页码范围').fill('2')
+  await page.getByRole('button', { name: '开始处理' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('link', { name: /extract.pdf/ }).click()
+  expect((await download).suggestedFilename()).toBe('extract.pdf')
+})
+
+test('键盘可打开文档搜索，主要页面通过自动无障碍检查', async ({ page }) => {
+  async function audit() {
+    const result = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .analyze()
+    expect(result.violations.map(({ id, nodes }) => ({ id, elements: nodes.map((node) => node.target) }))).toEqual([])
+  }
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '文档工作台' })).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('link', { name: '跳到主要内容' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('main')).toBeFocused()
+  await audit()
+  await page.keyboard.press('Control+k')
+  await expect(page.getByRole('searchbox', { name: '搜索文件名或标签' })).toBeFocused()
+  await audit()
+  await page.getByRole('navigation').getByRole('link', { name: '知识笔记' }).click()
+  await expect(page.getByRole('textbox', { name: 'Markdown 正文' })).toBeVisible()
+  await audit()
+  await page.getByRole('navigation').getByRole('link', { name: '设置' }).click()
+  await expect(page.getByRole('combobox', { name: '主题' })).toBeVisible()
+  await audit()
 })

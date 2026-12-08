@@ -20,6 +20,7 @@ from .model_client import ModelConfig
 from .models import Workspace
 from .pdf_worker import MAX_BYTES
 from .service import Problem, WorkspaceService
+from .web import WebApp
 
 PROJECT = Path(__file__).resolve().parents[1]
 
@@ -136,6 +137,11 @@ def create_app(data_dir: Path | None = None):
     api.include_router(notes.router)
     api.include_router(settings.router)
     app.include_router(api)
+    if static_dir := os.environ.get("DOCLAB_STATIC_DIR"):
+        root = Path(static_dir).resolve()
+        if not (root / "index.html").is_file():
+            raise RuntimeError("DOCLAB_STATIC_DIR must contain a built index.html.")
+        app.mount("/", WebApp(directory=root, html=True), name="frontend")
     return app
 
 

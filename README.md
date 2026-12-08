@@ -24,6 +24,8 @@ npm run dev -- --host 127.0.0.1
 
 浏览器打开 <http://127.0.0.1:5173>。接口文档位于 <http://127.0.0.1:8000/api/docs>。Vite 默认将 `/api` 转发到 8000 端口。使用其他后端地址时配置 `DOCLAB_API_URL`。应用启动时自动应用 Alembic 迁移。
 
+生产构建可由 FastAPI 直接提供，也可使用 Docker Compose 启动。部署、备份与恢复步骤见 [部署文档](docs/deployment.md)。
+
 ## 演示流程
 
 1. 上传一份包含目录和文本的 PDF。在文档库创建文件夹，编辑文档标签并收藏。
@@ -80,5 +82,14 @@ sudo apt install poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi
 ```
 
 Playwright 启动独立的前后端、本地 Chat Completions 测试服务与临时数据目录。旧版 Linux 可设置 `DOCLAB_TEST_CHROMIUM` 指向已有的 Chromium 可执行文件。测试覆盖文档隔离、处理产物、扫描页 OCR、SSE 断流、引用跳页、会话回放和笔记保存。
+
+在支持当前 Playwright 版本的系统上，可用以下命令验证同源生产构建、三个浏览器引擎及键盘和 axe-core 检查。
+
+```bash
+cd frontend
+npm run build
+npx playwright install chromium firefox webkit
+DOCLAB_E2E_PRODUCTION=1 DOCLAB_E2E_BROWSERS=chromium,firefox,webkit npm run test:e2e
+```
 
 [需求、架构、数据库与 REST API](docs/design.md) · [分阶段计划](docs/roadmap.md) · [开发规范](AGENTS.md)

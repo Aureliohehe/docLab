@@ -12,6 +12,7 @@ export default defineConfig({
     targets: ['cmaps', 'standard_fonts', 'wasm', 'iccs', 'LICENSE'].map((name) => ({
       src: `node_modules/pdfjs-dist/${name}`,
       dest: 'pdfjs',
+      rename: { stripBase: 2 },
     })),
   })],
   server: { proxy, cors: false },

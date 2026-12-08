@@ -1,0 +1,20 @@
+services:
+  doclab:
+    build: .
+    ports:
+      - "127.0.0.1:${DOCLAB_PORT:-8080}:8000"
+    volumes:
+      - workspace:/data
+    environment:
+      DOCLAB_AI_BASE_URL: ${DOCLAB_AI_BASE_URL:-}
+      DOCLAB_AI_MODEL: ${DOCLAB_AI_MODEL:-}
+      DOCLAB_AI_API_KEY: ${DOCLAB_AI_API_KEY:-}
+      DOCLAB_SECURE_COOKIE: ${DOCLAB_SECURE_COOKIE:-0}
+    stop_grace_period: 3m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).close()"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+volumes:
+  workspace:

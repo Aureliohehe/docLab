@@ -14,6 +14,7 @@ const store = useWorkspace()
 const ready = ref(false)
 const error = ref('')
 const uploading = ref(false)
+const mainContent = ref<HTMLElement>()
 const nav = [
   { name: 'home', path: '/', label: '工作台', icon: House },
   { name: 'library', path: '/library', label: '文档库', icon: FolderOpen },
@@ -59,6 +60,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
 <template>
   <NConfigProvider :theme="dark ? darkTheme : null" :locale="zhCN" :theme-overrides="{ common: { primaryColor: '#16725b' } }">
     <NMessageProvider>
+      <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
       <div class="shell">
         <aside class="sidebar">
           <RouterLink class="brand" to="/">
@@ -84,11 +86,11 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
             <RouterLink class="mobile-brand" to="/" aria-label="DocLab 首页"><BookOpen :size="19" /></RouterLink>
             <div class="breadcrumb"><Files :size="16" /><span>工作区</span><span class="slash">/</span><strong>{{ current }}</strong></div>
             <div class="top-actions">
-              <button class="search-trigger" aria-label="搜索文档" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
+              <button class="search-trigger" aria-label="搜索文档 ⌘ / Ctrl K" aria-keyshortcuts="Control+K Meta+K" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
               <button class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
             </div>
           </header>
-          <main :class="['main-content', { 'reader-content': route.name === 'reader' }]">
+          <main id="main-content" ref="mainContent" tabindex="-1" :class="['main-content', { 'reader-content': route.name === 'reader' }]">
             <RouterView v-if="ready" :key="route.path" />
             <div v-else-if="error" class="empty card">
               <h1>无法打开工作区</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>

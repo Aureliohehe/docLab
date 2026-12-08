@@ -193,6 +193,25 @@ function clearSearch() {
   searchError.value = ''
 }
 
+async function readPageText(document: PDFDocumentProxy, number: number, generation: number) {
+  // WebKit releases without async stream iteration still support getReader().
+  const reader = (await document.getPage(number)).streamTextContent().getReader()
+  const parts: string[] = []
+  try {
+    while (generation === searchGeneration && !closed) {
+      const { value, done } = await reader.read()
+      if (done) break
+      for (const item of value.items) {
+        if ('str' in item) parts.push(item.str)
+      }
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim()
+  } finally {
+    if (generation !== searchGeneration || closed) await reader.cancel().catch(() => {})
+    reader.releaseLock()
+  }
+}
+
 async function find() {
   clearSearch()
   const keyword = query.value.trim().replace(/\s+/g, ' ').toLowerCase()
@@ -208,8 +227,8 @@ async function find() {
     try {
       let text = cachedText.get(number)
       if (text === undefined) {
-        const source = await (await document.getPage(number)).getTextContent()
-        text = source.items.flatMap((item) => 'str' in item ? [item.str] : []).join(' ').replace(/\s+/g, ' ').trim()
+        text = await readPageText(document, number, generation)
+        if (generation !== searchGeneration || closed) return
         if (text.length <= 200_000) cachedText.set(number, text)
       }
       const index = text.toLowerCase().indexOf(keyword)

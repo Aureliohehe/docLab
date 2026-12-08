@@ -1,0 +1,12 @@
+.git
+report/
+Web_development_template.doc
+**/.env*
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/data/
+**/node_modules/
+**/dist/
+**/test-results/
+**/playwright-report/
