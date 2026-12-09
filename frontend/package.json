@@ -9,10 +9,11 @@
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.8",
+    "katex": "^0.19.1",
     "lucide-vue-next": "^0.577.0",
     "markdown-it": "^15.0.3",
     "naive-ui": "^2.44.1",
-    "pdfjs-dist": "^5.5.207",
+    "pdfjs-dist": "^6.5.438",
     "pinia": "^3.0.4",
     "vue": "^3.5.30",
     "vue-router": "^5.0.3"
@@ -21,6 +22,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.58.2",
     "@tailwindcss/vite": "^4.2.1",
+    "@types/katex": "^0.16.8",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.0.4",

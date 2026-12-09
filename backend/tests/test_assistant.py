@@ -62,6 +62,19 @@ def index_file(client, root):
     return wait_for_index(client, root + "/index")
 
 
+def test_model_connection_probe_has_no_workspace_data(workspace, local_model):
+    app, pdf = workspace
+    destination, calls = local_model
+    with TestClient(app) as client:
+        api_root(client, pdf)
+        assert client.post("/api/settings/model-test", json={"destination": "https://example.com"}).status_code == 409
+        assert not calls
+        result = client.post("/api/settings/model-test", json={"destination": destination})
+        assert result.json() == {"data": {"connected": True}}
+        assert calls[0]["sources"] == [{"id": "S1", "content": "DocLab connection test."}]
+        assert calls[0]["previous_turns"] == []
+
+
 def test_page_scope_rebuild_and_workspace_isolation(workspace):
     app, pdf = workspace
     with TestClient(app) as client:

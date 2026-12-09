@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowUpRight, BookOpen, Database, FileSearch, History, NotebookPen, Plus, RefreshCw, ScanText, Send, Sparkles, Square } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import TaskStatus from './TaskStatus.vue'
 import { api, dateLabel, json, message, ocrNames, streamAnalysis } from '../api'
 import type { AnalysisEvent, AnalysisInput, Conversation, Evidence, IndexStatus, NoteRecord, SavedAnswer, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
+import { renderAnswer } from '../markdown'
 
-const props = defineProps<{ id: string; page: number; pages: number;
+const props = defineProps<{ id: string; page: number; pages: number; focusMode?: string;
   selection?: { text: string; page: number; action: 'explain' | 'translate' } }>()
 const emit = defineEmits<{ jump: [page: number] }>()
 const store = useWorkspace()
@@ -20,6 +21,9 @@ const syncingIndex = ref(false)
 const question = ref('')
 const scope = ref<'all' | 'page'>('all')
 const consent = ref(false)
+const questionControl = ref<HTMLTextAreaElement>()
+const consentControl = ref<HTMLInputElement>()
+const indexControl = ref<HTMLButtonElement>()
 const activity = ref<'search' | 'analysis' | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -41,6 +45,20 @@ const ocrOverLimit = computed(() => settings.value && props.pages > settings.val
 const selectedAction = ref<typeof props.selection>()
 const targetLanguage = ref<'中文' | 'English'>('中文')
 const titles = { question: 'AI 回答', summary: '文档总结', explain: '选区解释', translate: '选区翻译' }
+const answerHtml = computed(() => renderAnswer(output.value))
+
+function citationClick(event: MouseEvent) {
+  const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-citation]')
+  const item = button && output.value[Number(button.dataset.citation)]
+  if (item && typeof item !== 'string') emit('jump', item.page_number)
+}
+
+watch([() => props.focusMode, () => index.value?.chunk_count, () => config.value?.destination], async ([mode]) => {
+  if (!mode || !index.value || !config.value || (mode === 'translate' && indexed.value)) return
+  await nextTick()
+  const control = indexed.value ? mode === 'summary' && consentControl.value ? consentControl.value : questionControl.value : indexControl.value
+  if (control?.getClientRects().length) control.focus({ preventScroll: true })
+})
 
 watch(() => props.selection, (selection) => { selectedAction.value = selection })
 
@@ -224,9 +242,10 @@ onUnmounted(() => {
 <template>
   <aside class="assistant-panel" aria-label="文档助手">
     <div class="assistant-header">
-      <span class="tool-icon mint"><Sparkles :size="19" /></span>
-      <div><h2>文档助手</h2><p class="muted">检索 PDF 原文，或交给 AI 分析</p></div>
+      <Sparkles :size="17" aria-hidden="true" /><h2>文档助手</h2>
     </div>
+    <p v-if="focusMode === 'translate' && !selectedAction" class="assistant-guidance">在 PDF 中选中文字，点击阅读区上方的「翻译」。</p>
+    <p v-if="focusMode === 'summary' && indexed && config?.available" class="assistant-guidance">选择检索范围并确认发送后，点击「总结」。</p>
 
     <section class="assistant-index">
       <div class="section-head"><h3><Database :size="15" /> 文档索引</h3><TaskStatus v-if="processing && index" :status="index.status === 'running' ? 'running' : 'queued'" />
@@ -236,7 +255,7 @@ onUnmounted(() => {
       <p v-else-if="!indexed && !processing && !indexError && !index?.error" class="muted">按页提取正文，建立本地检索索引。</p>
       <p v-if="indexError || index?.error" class="error" role="alert">{{ indexError || index?.error }}</p>
       <button v-if="indexError && !index" type="button" class="button" @click="loadIndex()">重试读取状态</button>
-      <button v-else-if="!processing && index" type="button" class="button" :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST')">
+      <button v-else-if="!processing && index" ref="indexControl" type="button" class="button" :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST')">
         <RefreshCw :size="14" /> {{ indexed ? '重建索引' : '建立索引' }}
       </button>
       <button v-if="!processing && settings?.ocr_language && !ocrOverLimit" type="button" class="button"
@@ -253,32 +272,16 @@ onUnmounted(() => {
       </p>
     </section>
 
-    <details class="assistant-history" :open="conversation ? true : undefined">
-      <summary><History :size="15" /> 会话历史</summary>
-      <button class="button" :disabled="Boolean(activity) || historyBusy" @click="newConversation"><Plus :size="14" /> 新会话</button>
-      <p v-if="historyError" class="error" role="alert">{{ historyError }} <button class="text-link" @click="loadHistory">重试</button></p>
-      <p v-if="!conversations.length" class="muted">完成的 AI 回答会显示在这里。</p>
-      <label v-else class="field">会话
-        <select :value="conversation" aria-label="选择会话" :disabled="historyBusy || Boolean(activity)"
-          @change="($event.target as HTMLSelectElement).value ? loadConversation(($event.target as HTMLSelectElement).value) : newConversation()">
-          <option value="">新会话</option>
-          <option v-for="item in conversations" :key="item.id" :value="item.id">{{ item.title }}</option>
-        </select>
-      </label>
-      <button v-for="turn in turns" :key="turn.id" class="history-turn" :class="{ selected: turn.id === savedId }"
-        :disabled="Boolean(activity)" @click="replay(turn)"><strong>{{ turn.question }}</strong><small>{{ dateLabel(turn.created_at) }}</small></button>
-    </details>
-
     <form v-if="indexed" class="assistant-form" @submit.prevent="execute('question', true)">
       <label class="field">检索范围<select v-model="scope" aria-label="检索范围"><option value="all">整份文档</option><option value="page">当前页（第 {{ page }} 页）</option></select></label>
-      <label class="field">问题或关键词<textarea v-model="question" rows="3" maxlength="1000" placeholder="例如：文档使用了什么研究方法？" /></label>
+      <label class="field">问题或关键词<textarea ref="questionControl" v-model="question" rows="3" maxlength="1000" placeholder="例如：文档使用了什么研究方法？" /></label>
       <button class="button" :disabled="!question.trim() || Boolean(activity)"><FileSearch :size="15" /> {{ activity === 'search' ? '正在查找…' : '查找原文' }}</button>
 
       <p v-if="configError" class="error" role="alert">{{ configError }} <button type="button" class="text-link" @click="loadConfig">重试</button></p>
       <p v-else-if="config && !config.available" class="assistant-config muted">AI 问答和总结需要在后端配置模型服务。原文检索可直接使用。</p>
       <template v-else-if="config?.destination">
         <label class="consent">
-          <input v-model="consent" type="checkbox" />
+          <input ref="consentControl" v-model="consent" type="checkbox" />
           <span>允许将本轮问题和选中的原文片段发送到 <strong>{{ config.destination }}</strong>。继续提问时也发送同一范围内最近两轮问答。</span>
         </label>
         <div class="assistant-buttons">
@@ -311,7 +314,7 @@ onUnmounted(() => {
       </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>
-      <p v-if="output.length" class="assistant-answer"><template v-for="(part, idx) in output" :key="idx"><template v-if="typeof part === 'string'">{{ part }}</template><button v-else class="inline-citation" :aria-label="`查看引用 ${part.id}，第 ${part.page_number} 页`" @click="emit('jump', part.page_number)">{{ part.id }}</button></template></p>
+      <div v-if="output.length" class="assistant-answer markdown-body" v-html="answerHtml" @click="citationClick"></div>
       <div v-if="sources.length" class="evidence-list">
         <h3><BookOpen :size="15" /> {{ resultTitle === '原文检索结果' ? '匹配片段' : '原文引用' }}</h3>
         <article v-for="item in sources" :key="item.chunk_id" class="evidence-card">
@@ -320,5 +323,21 @@ onUnmounted(() => {
         </article>
       </div>
     </section>
+    <details class="assistant-history" :open="conversation ? true : undefined">
+      <summary><History :size="15" /> 会话历史</summary>
+      <button class="button" :disabled="Boolean(activity) || historyBusy" @click="newConversation"><Plus :size="14" /> 新会话</button>
+      <p v-if="historyError" class="error" role="alert">{{ historyError }} <button class="text-link" @click="loadHistory">重试</button></p>
+      <p v-if="!conversations.length" class="muted">完成的 AI 回答会显示在这里。</p>
+      <label v-else class="field">会话
+        <select :value="conversation" aria-label="选择会话" :disabled="historyBusy || Boolean(activity)"
+          @change="($event.target as HTMLSelectElement).value ? loadConversation(($event.target as HTMLSelectElement).value) : newConversation()">
+          <option value="">新会话</option>
+          <option v-for="item in conversations" :key="item.id" :value="item.id">{{ item.title }}</option>
+        </select>
+      </label>
+      <button v-for="turn in turns" :key="turn.id" class="history-turn" :class="{ selected: turn.id === savedId }"
+        :disabled="Boolean(activity)" @click="replay(turn)"><strong>{{ turn.question }}</strong><small>{{ dateLabel(turn.created_at) }}</small></button>
+    </details>
+
   </aside>
 </template>

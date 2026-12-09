@@ -14,7 +14,8 @@ router = APIRouter()
 
 def view(task: Task):
     return {"id": task.id, "operation": task.operation, "status": task.status, "error": task.error,
-            "created_at": task.created_at, "document_id": task.parameters["documents"][0] if task.operation in ("index", "ocr") else None, "artifacts": [
+            "created_at": task.created_at, "source_ids": task.parameters["documents"],
+            "document_id": task.parameters["documents"][0] if task.operation in ("index", "ocr") else None, "artifacts": [
                 {"id": artifact.id, "name": artifact.name, "size": artifact.size}
                 for artifact in task.artifacts
             ]}

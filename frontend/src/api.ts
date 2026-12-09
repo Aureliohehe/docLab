@@ -20,6 +20,7 @@ export interface ProcessingTask {
   id: string
   operation: Operation | 'index' | 'ocr'
   document_id: string | null
+  source_ids?: string[]
   status: 'queued' | 'running' | 'succeeded' | 'failed'
   error: string | null
   created_at: string

@@ -49,6 +49,7 @@ async function submit(file?: File) {
     if (input.value) input.value.value = ''
   }
 }
+defineExpose({ submit })
 </script>
 
 <template>

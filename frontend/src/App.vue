@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowUpFromLine, BookOpen, Files, FolderOpen, House, NotebookPen, PanelTop, Search, Settings, ShieldCheck, Wrench } from 'lucide-vue-next'
+import { Activity, ArrowUpFromLine, BookOpen, FolderOpen, House, Moon, NotebookPen, Search, Settings, ShieldCheck, Sun, Wrench } from 'lucide-vue-next'
 import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
@@ -14,6 +14,7 @@ const store = useWorkspace()
 const ready = ref(false)
 const error = ref('')
 const uploading = ref(false)
+const uploadDialog = ref<InstanceType<typeof UploadDialog>>()
 const mainContent = ref<HTMLElement>()
 const nav = [
   { name: 'home', path: '/', label: '工作台', icon: House },
@@ -49,7 +50,13 @@ async function start() {
   }
 }
 
-provide('open-upload', () => { uploading.value = true })
+provide('open-upload', async (file?: File) => {
+  uploading.value = true
+  if (file) {
+    await nextTick()
+    await uploadDialog.value?.submit(file)
+  }
+})
 onMounted(() => {
   void start()
   window.addEventListener('keydown', shortcut)
@@ -61,22 +68,21 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
   <NConfigProvider :theme="dark ? darkTheme : null" :locale="zhCN" :theme-overrides="{ common: { primaryColor: '#16725b' } }">
     <NMessageProvider>
       <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-      <div class="shell">
-        <aside class="sidebar">
-          <RouterLink class="brand" to="/">
+      <div class="shell" :class="{ 'reading-shell': route.name === 'reader' }">
+        <aside class="workspace-sidebar">
+          <RouterLink class="brand" to="/" title="DocLab 首页">
             <span class="brand-mark"><BookOpen :size="21" /></span>
             <span>DocLab<span class="brand-dot">.</span><small>智能文档工作台</small></span>
           </RouterLink>
-          <div class="nav-label">工作区</div>
           <nav aria-label="主导航">
-            <RouterLink v-for="item in nav" :key="item.name" :to="item.path" :aria-label="item.label"
+            <RouterLink v-for="item in nav" :key="item.name" :to="item.path" :aria-label="item.label" :title="item.label"
               :class="{ 'nav-current': route.name === item.name || item.name === 'library' && route.name === 'reader' }">
-              <component :is="item.icon" :size="19" /> <span>{{ item.label }}</span>
+              <component :is="item.icon" :size="16" /> <span>{{ item.label }}</span>
             </RouterLink>
           </nav>
           <div class="sidebar-bottom">
-            <button class="theme-button" type="button" @click="dark = !dark">
-              <PanelTop :size="17" /> {{ dark ? '切换浅色' : '切换深色' }}
+            <button class="theme-button" type="button" :aria-label="dark ? '切换浅色' : '切换深色'" :title="dark ? '切换浅色' : '切换深色'" @click="dark = !dark">
+              <component :is="dark ? Sun : Moon" :size="17" /> <span>{{ dark ? '切换浅色' : '切换深色' }}</span>
             </button>
             <div class="local-status"><ShieldCheck :size="18" /><span>{{ workspaceState }}</span><i v-if="ready"></i></div>
           </div>
@@ -84,7 +90,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
         <div class="main-shell">
           <header class="topbar">
             <RouterLink class="mobile-brand" to="/" aria-label="DocLab 首页"><BookOpen :size="19" /></RouterLink>
-            <div class="breadcrumb"><Files :size="16" /><span>工作区</span><span class="slash">/</span><strong>{{ current }}</strong></div>
+            <span class="mobile-location">{{ current }}</span>
             <div class="top-actions">
               <button class="search-trigger" aria-label="搜索文档 ⌘ / Ctrl K" aria-keyshortcuts="Control+K Meta+K" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
               <button class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
@@ -99,7 +105,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
           </main>
         </div>
       </div>
-      <UploadDialog v-model:open="uploading" />
+      <UploadDialog ref="uploadDialog" v-model:open="uploading" />
     </NMessageProvider>
   </NConfigProvider>
 </template>

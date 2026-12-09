@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +32,9 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await expect(page.getByRole('link', { name: 'course-research.pdf', exact: true })).toBeVisible()
+  const cover = page.locator('.recent-files tbody tr').first().locator('.document-cover img')
+  await expect(cover).toHaveAttribute('src', /^data:image\/(webp|png);/)
+  expect(await cover.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
   await capture(page, 'workspace')
   await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
   await page.getByRole('button', { name: '新建文件夹' }).click()
@@ -63,8 +66,11 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: '开始文内搜索' }).click()
   await expect(page.getByText('在 1 页找到结果')).toBeVisible()
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3')
+  await expect(page.locator('.search-hit mark')).toHaveText('Final conclusion')
   await page.reload()
   await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
+  await page.getByRole('navigation').getByRole('link', { name: '工作台' }).click()
+  await expect(page.getByText(/上次读到第 3 页/)).toBeVisible()
   await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
   await page.getByRole('link', { name: 'course-research.pdf', exact: true }).click()
   await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
@@ -79,6 +85,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('navigation').getByRole('link', { name: '任务记录' }).click()
   await expect(page).toHaveURL(/\/tasks(?:\?|$)/)
   await expect(page.getByRole('article').getByText('已完成')).toBeVisible()
+  await expect(page.getByRole('article').getByRole('link', { name: 'course-research.pdf' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('link', { name: /extract.pdf/ })).toBeVisible()
   await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
@@ -86,6 +93,73 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByText('还没有文档')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('网格、批量移动、公式预览与模型连接使用真实工作区数据', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('workspace-grid.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'DocLab Grid Research'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.goto('/')
+  await page.getByRole('heading', { name: '文档工作台' }).waitFor()
+  const data = await page.evaluateHandle((content) => {
+    const transfer = new DataTransfer()
+    transfer.items.add(new File([Uint8Array.from(content)], 'workspace-grid.pdf', { type: 'application/pdf' }))
+    return transfer
+  }, [...readFileSync(pdf)])
+  await page.locator('.file-empty').dispatchEvent('drop', { dataTransfer: data })
+  await expect(page.getByRole('link', { name: 'workspace-grid.pdf', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '上传 PDF', exact: true })).toHaveCount(1)
+  const fileActions = page.locator('.file-actions summary')
+  await fileActions.focus()
+  await page.keyboard.press('Enter')
+  const question = page.getByRole('link', { name: '文档问答', exact: true })
+  await expect(question).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(question).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(fileActions).toBeFocused()
+  await expect(question).toBeHidden()
+  await page.keyboard.press('Enter')
+  await question.click()
+  await expect(page).toHaveURL(/\/reader\/[^?]+\?assistant=question$/)
+  await expect(page.getByRole('complementary', { name: '文档助手' })).toBeVisible()
+  await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('button', { name: '网格视图' }).click()
+  await expect(page.locator('.document-grid .document-cover img')).toBeVisible()
+  await page.getByRole('button', { name: '新建文件夹' }).click()
+  await page.getByLabel('文件夹名称').fill('阅读研究')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('checkbox', { name: '选择 workspace-grid.pdf' }).check()
+  await page.getByRole('button', { name: '移动到文件夹' }).click()
+  await page.getByLabel('文件夹', { exact: true }).selectOption({ label: '阅读研究' })
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.getByLabel('筛选文件夹').selectOption({ label: '阅读研究' })
+  await expect(page.getByRole('link', { name: 'workspace-grid.pdf', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
+  await page.getByTestId('pdf-upload').setInputFiles({
+    name: 'merge-order.pdf', mimeType: 'application/pdf', buffer: readFileSync(pdf),
+  })
+  await expect(page.getByRole('dialog')).toBeHidden()
+  await page.getByRole('navigation').getByRole('link', { name: '文档工具' }).click()
+  for (const name of ['workspace-grid.pdf', 'merge-order.pdf']) {
+    await page.getByLabel('源文件').selectOption({ label: name })
+    await page.getByRole('button', { name: '添加', exact: true }).click()
+  }
+  const picked = page.locator('.picked-list li')
+  await picked.first().locator('.lucide-grip-vertical').dragTo(picked.last().locator('.lucide-grip-vertical'))
+  await expect(picked.first()).toContainText('merge-order.pdf')
+  await page.getByRole('navigation').getByRole('link', { name: '知识笔记' }).click()
+  await page.getByRole('textbox', { name: 'Markdown 正文' }).fill('能量公式 $E=mc^2$\n\n<script>sample</script>')
+  await expect(page.locator('.markdown-preview .katex')).toBeVisible()
+  await expect(page.locator('.markdown-preview script')).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Markdown 正文' }).clear()
+  await page.getByRole('navigation').getByRole('link', { name: '设置' }).click()
+  await page.getByRole('button', { name: '测试连接' }).click()
+  await expect(page.getByText('连接成功，模型已返回完整响应。')).toBeVisible()
+  await page.getByLabel('主题').selectOption('true')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
 })
 
 test('窄屏可导航且没有横向溢出', async ({ page }) => {
@@ -294,5 +368,7 @@ test('键盘可打开文档搜索，主要页面通过自动无障碍检查', as
   await audit()
   await page.getByRole('navigation').getByRole('link', { name: '设置' }).click()
   await expect(page.getByRole('combobox', { name: '主题' })).toBeVisible()
+  await audit()
+  await page.getByLabel('主题').selectOption('true')
   await audit()
 })

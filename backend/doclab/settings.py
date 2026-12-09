@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 import subprocess
 from typing import Literal
@@ -7,6 +8,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .dependencies import owner, session
+from .model_client import ModelFailure, answer_tokens
 from .models import WorkspaceSettings
 from .service import Problem
 
@@ -33,6 +35,9 @@ def detect_capabilities():
 class SettingsInput(BaseModel):
     ocr_language: Literal["eng", "chi_sim", "chi_sim+eng"]
 
+class ModelTestInput(BaseModel):
+    destination: str
+
 
 def preferences(request, key, db):
     options = request.app.state.capabilities
@@ -47,6 +52,28 @@ def preferences(request, key, db):
 @router.get("")
 def get_settings(request: Request, key: str = Depends(owner), db: Session = Depends(session)):
     return {"data": preferences(request, key, db)}
+
+
+@router.post("/model-test")
+async def test_model_connection(payload: ModelTestInput, request: Request, key: str = Depends(owner)):
+    model = request.app.state.model_config
+    if not model:
+        raise Problem(503, "ai_unavailable", "请在服务器配置模型后再测试连接。")
+    if payload.destination != model.destination:
+        raise Problem(409, "model_destination_changed", "模型服务地址已变化，请刷新设置后重试。")
+    slots = request.app.state.model_slots
+    if slots.locked():
+        raise Problem(429, "ai_busy", "模型请求繁忙，请稍后重试。")
+    sample = [{"id": "S1", "content": "DocLab connection test."}]
+    try:
+        async with slots, asyncio.timeout(12):
+            async for _ in answer_tokens(model, "Confirm the connection in one sentence.", sample, "question"):
+                pass
+    except TimeoutError as cause:
+        raise Problem(504, "model_timeout", "模型连接测试超时。") from cause
+    except ModelFailure as cause:
+        raise Problem(502, "model_test_failed", str(cause)) from cause
+    return {"data": {"connected": True}}
 
 
 @router.patch("")

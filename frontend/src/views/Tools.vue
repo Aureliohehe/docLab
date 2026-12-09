@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, ArrowRight, ArrowUp, Download, FileText, Plus, X } from 'lucide-vue-next'
+import { ArrowDown, ArrowRight, ArrowUp, Download, GripVertical, Plus, X } from 'lucide-vue-next'
 import { api, artifactUrl, json, message, sizeLabel } from '../api'
 import type { Operation, ProcessingTask, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { conversions, operations, pageOperations, tools } from '../tools'
 import TaskStatus from '../components/TaskStatus.vue'
+import DocumentCover from '../components/DocumentCover.vue'
 import { useTaskPolling } from '../taskPolling'
 
 const route = useRoute()
@@ -22,6 +23,7 @@ const current = ref<string>()
 const error = ref('')
 const busy = ref(false)
 const pngAvailable = ref<boolean | null>(null)
+const dragIndex = ref<number>()
 const optionalRange = computed(() => ['rotate', 'text', 'markdown'].includes(operation.value))
 const rangeHint = computed(() => {
   if (operation.value === 'png') return 'PNG 每次导出一页，例如 2。'
@@ -36,11 +38,13 @@ const selected = computed(() => documents.value.flatMap((id) => store.documents.
 const task = computed(() => store.tasks.find((item) => item.id === current.value))
 const pollError = useTaskPolling(() => Boolean(task.value && ['queued', 'running'].includes(task.value.status)))
 
-watch(operation, reset, { immediate: true })
+watch([operation, () => route.query.document], reset, { immediate: true })
 
 function reset() {
-  const source = store.documents.find((doc) => doc.id === route.query.document)
-  documents.value = source ? [source.id] : []
+  const value = route.query.document
+  const ids = Array.isArray(value) ? value : [value]
+  documents.value = [...new Set(ids)].filter((id): id is string => !!id && store.documents.some((doc) => doc.id === id))
+    .slice(0, operation.value === 'merge' ? 10 : 1)
   ranges.value = ''
   picker.value = ''
   current.value = undefined
@@ -58,6 +62,13 @@ function move(index: number, delta: number) {
   if (next < 0 || next >= documents.value.length) return
   const [id] = documents.value.splice(index, 1)
   documents.value.splice(next, 0, id)
+}
+
+function startDrag(event: DragEvent, index: number) {
+  if (!event.dataTransfer || operation.value !== 'merge') return
+  event.dataTransfer.setData('text/plain', 'DocLab PDF')
+  event.dataTransfer.effectAllowed = 'move'
+  dragIndex.value = index
 }
 
 async function run() {
@@ -80,19 +91,18 @@ async function run() {
 
 <template>
   <div class="page">
-    <div class="page-head"><div><h1>文档工具</h1><p>处理完成后，结果会单独保存供你下载。</p></div><RouterLink class="button" to="/tasks">任务记录 <ArrowRight :size="16" /></RouterLink></div>
-    <section v-for="group in [{ name: '页面管理', items: pageOperations }, { name: '格式转换', items: conversions }]" :key="group.name" class="tool-group">
+    <div class="page-head"><div><h1>文档工具</h1></div><RouterLink class="button" to="/tasks">任务记录 <ArrowRight :size="16" /></RouterLink></div>
+    <div class="tool-commands"><section v-for="group in [{ name: '页面管理', items: pageOperations }, { name: '格式转换', items: conversions }]" :key="group.name" class="tool-group">
       <h2>{{ group.name }}</h2>
-      <div class="tool-grid tool-switch">
-        <button v-for="op in group.items" :key="op" class="tool-card card" :class="{ 'selected-tool': operation === op }"
+      <div class="tool-switch">
+        <button v-for="op in group.items" :key="op" class="quiet-control" :class="{ 'selected-tool': operation === op }"
           :aria-pressed="operation === op" @click="router.replace({ query: { ...route.query, op } })">
-          <span :class="['tool-icon', tools[op].color]"><component :is="tools[op].icon" :size="22" /></span>
-          <strong>{{ tools[op].name }}</strong><small>{{ tools[op].description }}</small>
+          <component :is="tools[op].icon" :size="16" /> {{ tools[op].name }}
         </button>
       </div>
-    </section>
+    </section></div>
     <div class="tool-work">
-      <form class="card tool-form" @submit.prevent="run">
+      <form class="tool-form" @submit.prevent="run">
         <h2>{{ tools[operation].name }}</h2>
         <p class="muted">{{ operation === 'merge' ? '选择 2 至 10 份 PDF，可调整合并顺序。' : '从文档库选择一份 PDF。' }}</p>
         <div class="pick-file">
@@ -103,10 +113,15 @@ async function run() {
           </select>
           <button type="button" class="button" :disabled="!picker || documents.length >= 10" @click="add"><Plus :size="17" /> 添加</button>
         </div>
-        <button v-if="!store.documents.length" type="button" class="button" @click="upload">先上传 PDF</button>
+        <button v-if="!store.documents.length" type="button" class="button" @click="upload()">先上传 PDF</button>
         <ol v-if="selected.length" class="picked-list">
-          <li v-for="(doc, index) in selected" :key="doc.id">
-            <FileText :size="17" /><span>{{ doc.name }} <small>{{ doc.pages }} 页</small></span>
+          <li v-for="(doc, index) in selected" :key="doc.id" :class="{ 'drag-source': dragIndex === index }"
+            :draggable="operation === 'merge'" @dragstart="startDrag($event, index)" @dragend="dragIndex = undefined"
+            @dragover="dragIndex !== undefined && $event.preventDefault()"
+            @drop.prevent="dragIndex !== undefined && move(dragIndex, index - dragIndex); dragIndex = undefined">
+            <GripVertical v-if="operation === 'merge'" :size="16" aria-hidden="true" />
+            <RouterLink class="library-cover" :to="{ name: 'reader', params: { id: doc.id } }" :aria-label="'预览 ' + doc.name" :draggable="false"><DocumentCover :id="doc.id" /></RouterLink>
+            <span>{{ doc.name }} <small>{{ doc.pages }} 页</small></span>
             <template v-if="operation === 'merge'">
               <button type="button" class="icon-btn" :disabled="index === 0" :aria-label="'上移 ' + doc.name" @click="move(index, -1)"><ArrowUp :size="16" /></button>
               <button type="button" class="icon-btn" :disabled="index === selected.length - 1" :aria-label="'下移 ' + doc.name" @click="move(index, 1)"><ArrowDown :size="16" /></button>
@@ -123,11 +138,10 @@ async function run() {
         <p v-if="operation === 'png' && pngAvailable === false" class="muted">服务器需要安装 Poppler 才能导出 PNG。</p>
         <button class="button primary" :disabled="busy || operation === 'png' && pngAvailable === false || selected.length < (operation === 'merge' ? 2 : 1)">{{ busy ? '正在提交…' : '开始处理' }} <ArrowRight :size="16" /></button>
       </form>
-      <section class="card tool-form" aria-live="polite">
+      <section v-if="task || pollError" class="tool-form tool-results" aria-live="polite">
         <div class="section-head"><h2>处理结果</h2><TaskStatus v-if="task" :status="task.status" /></div>
-        <p v-if="!task" class="muted">提交处理任务后，可在这里下载结果。</p>
-        <p v-else-if="task.error" class="error" role="alert">{{ task.error }}</p>
-        <p v-else-if="!task.artifacts.length" class="muted">正在等待任务完成…</p>
+        <p v-if="task?.error" class="error" role="alert">{{ task.error }}</p>
+        <p v-else-if="task && !task.artifacts.length" class="muted">正在等待任务完成…</p>
         <p v-if="pollError" class="error">{{ pollError }}</p>
         <a v-for="file in task?.artifacts" :key="file.id" class="download-row" download :href="artifactUrl(file.id)">
           <Download :size="18" /><strong>{{ file.name }}</strong><span class="muted">{{ sizeLabel(file.size) }}</span>
