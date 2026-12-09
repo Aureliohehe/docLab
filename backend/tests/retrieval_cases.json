@@ -1,0 +1,54 @@
+{
+  "documents": {
+    "en": [
+      "The reference voltage is 12 volts at the input terminals.",
+      "The calibration code on the label is AURORA714.",
+      "The schedule was approved on Tuesday.",
+      "The ventilation alarm sounds when the exhaust fan stops.",
+      "Storage containers are kept on the blue shelf.",
+      "The humidity sensor records a reading every five minutes.",
+      "The reference voltage was measured in Lab Birch.",
+      "Protective gloves are required when opening the equipment case.",
+      "The inspection binder contains the approval form.",
+      "The sample bottle holds 250 millilitres."
+    ],
+    "zh": [
+      "控制器的额定电压为十二伏。",
+      "设备的校准编号为青松七码。",
+      "值班排班表在星期四通过审批。",
+      "排风机停转时，报警灯亮起。",
+      "备用纸箱统一放在蓝色货架。",
+      "湿度探头每隔十分钟采样一次。",
+      "控制器的额定电压在白桦实验室测定。",
+      "拆开机箱前须戴防护手套。",
+      "巡检文件夹内附有审批单。",
+      "样品瓶的容量为二百毫升。"
+    ]
+  },
+  "cases": [
+    {"id": "en-01", "document": "en", "group": "keyword", "question": "What is the calibration code?", "gold": {"2": "The calibration code on the label is AURORA714."}},
+    {"id": "en-02", "document": "en", "group": "keyword", "question": "What does the ventilation alarm do when the exhaust fan stops?", "gold": {"4": "The ventilation alarm sounds when the exhaust fan stops."}},
+    {"id": "en-03", "document": "en", "group": "keyword", "question": "What is the reference voltage and where was the reference voltage measured?", "gold": {"1": "The reference voltage is 12 volts at the input terminals.", "7": "The reference voltage was measured in Lab Birch."}},
+    {"id": "en-04", "document": "en", "group": "paraphrase", "question": "When did they accept the timetable?", "gold": {"3": "The schedule was approved on Tuesday."}},
+    {"id": "en-05", "document": "en", "group": "paraphrase", "question": "How often does the moisture monitor take a measurement?", "gold": {"6": "The humidity sensor records a reading every five minutes."}},
+    {"id": "en-06", "document": "en", "group": "page_scope", "page": 1, "question": "What is the reference voltage?", "gold": {"1": "The reference voltage is 12 volts at the input terminals."}},
+    {"id": "en-07", "document": "en", "group": "page_scope", "page": 3, "question": "When was the schedule approved?", "gold": {"3": "The schedule was approved on Tuesday."}},
+    {"id": "en-08", "document": "en", "group": "no_answer_overlap", "question": "What is the voltage warranty duration?", "gold": {}},
+    {"id": "en-09", "document": "en", "group": "no_answer_overlap", "question": "Who signed the approval form?", "gold": {}},
+    {"id": "en-10", "document": "en", "group": "no_answer_overlap", "page": 7, "question": "What is the reference voltage?", "gold": {}},
+    {"id": "en-11", "document": "en", "group": "no_answer_no_overlap", "question": "Who discovered penicillin?", "gold": {}},
+    {"id": "en-12", "document": "en", "group": "no_answer_no_overlap", "question": "What is the population of Helsinki?", "gold": {}},
+    {"id": "zh-01", "document": "zh", "group": "keyword", "question": "校准编号是什么？", "gold": {"2": "设备的校准编号为青松七码。"}},
+    {"id": "zh-02", "document": "zh", "group": "keyword", "question": "湿度探头多久采样一次？", "gold": {"6": "湿度探头每隔十分钟采样一次。"}},
+    {"id": "zh-03", "document": "zh", "group": "keyword", "question": "控制器额定电压多少，控制器额定电压在哪个实验室测定？", "gold": {"1": "控制器的额定电压为十二伏。", "7": "控制器的额定电压在白桦实验室测定。"}},
+    {"id": "zh-04", "document": "zh", "group": "paraphrase", "question": "轮班安排哪天获准？", "gold": {"3": "值班排班表在星期四通过审批。"}},
+    {"id": "zh-05", "document": "zh", "group": "paraphrase", "question": "哪里存放着以备不时之需的硬纸盒？", "gold": {"5": "备用纸箱统一放在蓝色货架。"}},
+    {"id": "zh-06", "document": "zh", "group": "page_scope", "page": 3, "question": "值班排班表星期几通过审批？", "gold": {"3": "值班排班表在星期四通过审批。"}},
+    {"id": "zh-07", "document": "zh", "group": "page_scope", "page": 7, "question": "控制器的额定电压在哪测定？", "gold": {"7": "控制器的额定电压在白桦实验室测定。"}},
+    {"id": "zh-08", "document": "zh", "group": "no_answer_overlap", "question": "额定电压的保修期限是什么？", "gold": {}},
+    {"id": "zh-09", "document": "zh", "group": "no_answer_overlap", "question": "谁签署了审批单？", "gold": {}},
+    {"id": "zh-10", "document": "zh", "group": "no_answer_overlap", "page": 7, "question": "控制器的额定电压是多少？", "gold": {}},
+    {"id": "zh-11", "document": "zh", "group": "no_answer_no_overlap", "question": "企鹅栖息地？", "gold": {}},
+    {"id": "zh-12", "document": "zh", "group": "no_answer_no_overlap", "question": "伦敦降雨？", "gold": {}}
+  ]
+}
