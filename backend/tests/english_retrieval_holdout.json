@@ -1,0 +1,30 @@
+{
+  "documents": {
+    "en": [
+      "The schedule was approved on Wednesday after the rehearsal.",
+      "The timetable draft contains preliminary session names.",
+      "The humidity sensor records a reading every ten minutes.",
+      "The moisture monitor manual is available from the site office.",
+      "The maintenance interval is six months for the dispenser.",
+      "Replacement parts are stored in Bay Amber.",
+      "The approval form was signed by Rowan Vale.",
+      "The exhaust fan stops automatically when the safety switch opens.",
+      "The service interval checklist contains a blank box for the date.",
+      "The approval form template is filed in Room Cedar."
+    ]
+  },
+  "cases": [
+    {"id": "exp-01", "document": "en", "group": "paraphrase", "question": "On what day did the timetable receive clearance?", "gold": {"1": "The schedule was approved on Wednesday after the rehearsal."}},
+    {"id": "exp-02", "document": "en", "group": "paraphrase", "question": "How often does the moisture monitor log an observation?", "gold": {"3": "The humidity sensor records a reading every ten minutes."}},
+    {"id": "exp-03", "document": "en", "group": "paraphrase", "question": "How long is the service interval?", "gold": {"5": "The maintenance interval is six months for the dispenser."}},
+    {"id": "exp-04", "document": "en", "group": "paraphrase", "question": "Where are the spare parts kept?", "gold": {"6": "Replacement parts are stored in Bay Amber."}},
+    {"id": "exp-05", "document": "en", "group": "paraphrase", "question": "Who signed the sign-off sheet?", "gold": {"7": "The approval form was signed by Rowan Vale."}},
+    {"id": "exp-06", "document": "en", "group": "paraphrase", "question": "Under what condition does the vent fan shut down?", "gold": {"8": "The exhaust fan stops automatically when the safety switch opens."}},
+    {"id": "exp-07", "document": "en", "group": "keyword", "question": "When was the schedule approved after the rehearsal?", "gold": {"1": "The schedule was approved on Wednesday after the rehearsal."}},
+    {"id": "exp-08", "document": "en", "group": "page_scope", "page": 3, "question": "How often does the moisture monitor sample?", "gold": {"3": "The humidity sensor records a reading every ten minutes."}},
+    {"id": "exp-09", "document": "en", "group": "no_answer_overlap", "question": "How long is the moisture monitor warranty?", "gold": {}},
+    {"id": "exp-10", "document": "en", "group": "no_answer_overlap", "page": 10, "question": "Who signed the sign-off sheet template?", "gold": {}},
+    {"id": "exp-11", "document": "en", "group": "no_answer_overlap", "page": 9, "question": "What date was the maintenance interval approved?", "gold": {}},
+    {"id": "exp-12", "document": "en", "group": "no_answer_overlap", "page": 8, "question": "What is the voltage of the vent fan?", "gold": {}}
+  ]
+}

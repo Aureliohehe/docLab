@@ -153,6 +153,34 @@ def test_insufficient_evidence_keeps_local_matches(workspace, local_model):
         assert client.get(root + "/conversations").json()["data"] == []
 
 
+def test_alias_retrieval_keeps_page_scope_and_original_citation(workspace, local_model):
+    app, pdf = workspace
+    destination, calls = local_model
+    source = Canvas(str(pdf))
+    source.drawString(72, 720, "Humidity varies. A sensor handbook is available.")
+    source.showPage()
+    passage = "The humidity sensor records a reading every ten minutes."
+    source.drawString(72, 720, passage)
+    source.showPage()
+    source.save()
+
+    question = "How often does the moisture monitor sample?"
+    with TestClient(app) as client:
+        root, _ = api_root(client, pdf)
+        assert index_file(client, root)["status"] == "succeeded"
+        query = {"question": question, "page": 1}
+        assert client.post(root + "/evidence", json=query).json()["data"]["sources"] == []
+        query["page"] = 2
+        matches = client.post(root + "/evidence", json=query).json()["data"]["sources"]
+        assert [(item["page_number"], item["content"]) for item in matches] == [(2, passage)]
+
+        result = client.post(root + "/analysis", json={**query, "consent_destination": destination})
+        assert result.status_code == 200
+        assert "event: citation" in result.text and '"page_number": 2' in result.text
+        assert calls[0]["question"] == question
+        assert calls[0]["sources"] == [{"id": "S1", "content": passage}]
+
+
 def test_chunk_boundaries_and_chinese_terms():
     text = "实验123包含中文正文。" * 100
     chunks = list(chunks_for_pages("doc", [{"page_number": 3, "content": text}]))

@@ -11,7 +11,7 @@ from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.pdfmetrics import registerFont
 from reportlab.pdfgen.canvas import Canvas
 
-from doclab import assistant
+from doclab import assistant, retrieval
 from doclab.main import create_app
 from test_assistant import api_root, index_file, local_model
 
@@ -45,18 +45,11 @@ def model_attempt(client, root, query, destination, calls, case_id):
     return len(calls) - call_count
 
 
-def evaluate_case(client, root, case, document, destination, calls, monkeypatch):
-    scope = case.get("page")
-    gold = {int(page): text for page, text in case["gold"].items()}
-    for page, text in gold.items():
-        assert 1 <= page <= len(document) and text in document[page - 1], case["id"]
-        assert scope is None or page == scope, case["id"]
-
-    query = {"question": case["question"], "page": scope}
+def evaluate_variant(client, root, query, gold, destination, calls, monkeypatch, case_id):
     response = client.post(root + "/evidence", json=query)
     sources = response.raise_for_status().json()["data"]["sources"]
     pages = [item["page_number"] for item in sources]
-    assert scope is None or all(page == scope for page in pages), case["id"]
+    assert query["page"] is None or all(page == query["page"] for page in pages), case_id
     hits = []
     for item in sources:
         page = item["page_number"]
@@ -65,17 +58,34 @@ def evaluate_case(client, root, case, document, destination, calls, monkeypatch)
 
     with monkeypatch.context() as patch:
         patch.setattr(assistant, "question_has_evidence", lambda question, passages: True)
-        baseline_calls = model_attempt(client, root, query, destination, calls, case["id"])
-    model_calls = model_attempt(client, root, query, destination, calls, case["id"])
+        baseline_calls = model_attempt(client, root, query, destination, calls, case_id)
+    model_calls = model_attempt(client, root, query, destination, calls, case_id)
     recall = None
     if gold:
         recall = {k: len({page for page in hits[:k] if page is not None}) / len(gold) for k in K_VALUES}
     return {
-        "id": case["id"], "group": case["group"], "question": case["question"],
-        "scope": scope, "gold_pages": list(gold), "retrieved_pages": pages,
+        "gold_pages": list(gold), "retrieved_pages": pages,
         "first_hit_rank": next((rank for rank, hit in enumerate(hits, 1) if hit is not None), None),
         "recall": recall,
         "baseline_model_calls": baseline_calls, "model_calls": model_calls,
+    }
+
+
+def evaluate_case(client, root, case, document, destination, calls, monkeypatch):
+    scope = case.get("page")
+    gold = {int(page): text for page, text in case["gold"].items()}
+    for page, text in gold.items():
+        assert 1 <= page <= len(document) and text in document[page - 1], case["id"]
+        assert scope is None or page == scope, case["id"]
+
+    query = {"question": case["question"], "page": scope}
+    args = (client, root, query, gold, destination, calls, monkeypatch, case["id"])
+    with monkeypatch.context() as patch:
+        patch.setattr(retrieval, "query_aliases", lambda question: [])
+        literal = evaluate_variant(*args)
+    return {
+        "id": case["id"], "group": case["group"], "question": case["question"], "scope": scope,
+        **evaluate_variant(*args), "without_expansion": literal,
     }
 
 
@@ -97,7 +107,7 @@ def summarize(results):
 
 
 @pytest.mark.parametrize(("fixture_name", "minimum_complete"), [
-    ("retrieval_cases.json", 12), ("evidence_holdout.json", 8),
+    ("retrieval_cases.json", 14), ("evidence_holdout.json", 8), ("english_retrieval_holdout.json", 8),
 ])
 def test_single_document_retrieval_benchmark(tmp_path, local_model, monkeypatch, fixture_name, minimum_complete):
     fixture = Path(__file__).with_name(fixture_name).read_bytes()
@@ -116,15 +126,27 @@ def test_single_document_retrieval_benchmark(tmp_path, local_model, monkeypatch,
             results.append(evaluate_case(client, roots[document], case, documents[document], destination, calls, monkeypatch))
 
     groups = sorted({row["group"] for row in results})
+    comparison = [{"group": row["group"], **row["without_expansion"]} for row in results]
     report = {
         "dataset": fixture_name,
         "dataset_sha256": sha256(fixture).hexdigest(),
         "answerable": summarize([row for row in results if row["gold_pages"]]),
         "unanswerable": summarize([row for row in results if not row["gold_pages"]]),
         "groups": {group: summarize([row for row in results if row["group"] == group]) for group in groups},
+        "without_expansion": {
+            "answerable": summarize([row for row in comparison if row["gold_pages"]]),
+            "unanswerable": summarize([row for row in comparison if not row["gold_pages"]]),
+            "groups": {group: summarize([row for row in comparison if row["group"] == group]) for group in groups},
+        },
         "cases": results,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     assert report["answerable"]["answerable_with_all_gold"] >= minimum_complete
     assert report["answerable"]["blocked_with_all_gold"] == 0
     assert report["unanswerable"]["false_model_call_rate"] == 0
+    for row in results:
+        before = row["without_expansion"]
+        if before["recall"] and before["recall"][8] == 1 and before["model_calls"]:
+            assert row["recall"][8] == 1 and row["model_calls"], row["id"]
+    if fixture_name == "english_retrieval_holdout.json":
+        assert report["groups"]["paraphrase"]["recall"][3] > report["without_expansion"]["groups"]["paraphrase"]["recall"][3]
