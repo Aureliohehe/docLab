@@ -153,6 +153,38 @@ def test_insufficient_evidence_keeps_local_matches(workspace, local_model):
         assert client.get(root + "/conversations").json()["data"] == []
 
 
+def test_partial_question_keeps_evidence_available(workspace, local_model):
+    app, pdf = workspace
+    destination, calls = local_model
+    source = Canvas(str(pdf))
+    source.drawString(72, 720, "Inspect the filters once per year.")
+    source.showPage()
+    source.drawString(72, 720, "The filter service record was signed by Jordan Hale.")
+    source.showPage()
+    source.save()
+
+    question = "How often should filters be inspected and who signed the filter service record?"
+    with TestClient(app) as client:
+        root, _ = api_root(client, pdf)
+        assert index_file(client, root)["status"] == "succeeded"
+        query = {"question": question, "page": 1}
+        sources = client.post(root + "/evidence", json=query).json()["data"]["sources"]
+        assert [source["page_number"] for source in sources] == [1]
+
+        request = {**query, "consent_destination": destination}
+        partial = client.post(root + "/analysis", json=request)
+        assert partial.status_code == 200
+        assert '"sent_chunks": 0' in partial.text
+        assert "event: empty" in partial.text and "只能回答部分问题" in partial.text
+        assert "请缩小问题范围" in partial.text and "event: done" in partial.text
+        assert not calls
+
+        complete = client.post(root + "/analysis", json={**request, "page": None})
+        assert complete.status_code == 200
+        assert "event: citation" in complete.text and "event: done" in complete.text
+        assert len(calls) == 1 and len(calls[0]["sources"]) == 2
+
+
 def test_alias_retrieval_keeps_page_scope_and_original_citation(workspace, local_model):
     app, pdf = workspace
     destination, calls = local_model

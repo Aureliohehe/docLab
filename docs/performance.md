@@ -124,3 +124,18 @@ ReportLab 生成 10、100、500 页文本 PDF，每页包含标题和 12 行短�
 | `epa-07`、`nist-07`、`census-08` | 所选页分别提及感应器类型、校准服务和姓名填写要求，但缺少所问的品牌、费用数值或邮寄要求，仍触发模型调用。 [EPA PDF 第 59 页](https://www.epa.gov/sites/default/files/2021-05/documents/epa-oria_singlefamilyprotocols_2021_final_508.pdf#page=59) · [NIST PDF 第 4 页](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication250-83.pdf#page=4) · [人口普查指南第 5 页](https://www2.census.gov/programs-surveys/decennial/2020/resources/language-materials/guides/Chinese-Simplified-Guide.pdf#page=5) |
 
 按这批样本，优先修正证据检查的误拦截和对复合问题的部分证据放行，并用这套真实文档和三组合成样本复验。随后检查排期等词义相关但首位片段缺少所问细节的排序问题。模型调用次数来自本地模拟服务，真实模型的拒答和引用忠实度仍待评估。
+
+## 证据检查修复复测
+
+以 `3cd2c97` 为修复前版本，在相同的 4 份公开 PDF 和 32 道题上复跑。两次生产配置均开启英文查询扩展和证据检查，模型请求使用本机模拟服务。 [公开 PDF 复跑说明](#公开真实-pdf-验证)
+
+| 指标 | 修复前 | 修复后 |
+| --- | ---: | ---: |
+| Recall@1 / Recall@3 / MRR | 85.0% / 100.0% / 0.975 | 85.0% / 100.0% / 0.975 |
+| 检齐证据后仍被拦截 | 2/20 | 0/20 |
+| 无答案或证据不全却调用模型 | 7/12（58.3%） | 4/12（33.3%） |
+| 仅有部分证据的复合题调用模型 | 2/4 | 0/4 |
+
+`epa-05` 和 `fema-03` 已恢复模型调用，分别覆盖以次数表示的周期和保存电子副本的介质。`census-08` 与 `fema-08` 分问检查后识别出缺失的证据，界面提示缩小范围或查找原文。`fema-07` 询问批复期限，片段无相应时长，现已停止调用。其余误调用涉及品牌、费用、来电显示号码和重量，需要继续验证真实文档上的细节识别。 [后端正反例](../backend/tests/test_question_evidence.py) · [真实文档回归](../backend/tests/benchmark_public_documents.py)
+
+三组合成样本未出现新的误拦截或误调用。复合问句按可识别的子问检查，当前规则覆盖部分问法和细节类型。缺少规则的措辞以及真实模型的回答忠实度仍需独立评估。

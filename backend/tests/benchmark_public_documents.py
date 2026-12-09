@@ -55,3 +55,11 @@ def test_public_document_benchmark(tmp_path, local_model, monkeypatch):
         } for name in documents},
         "cases": results,
     }, ensure_ascii=False, indent=2))
+    recovered = {"epa-05", "fema-03"}
+    for row in results:
+        if row["id"] in recovered:
+            assert row["model_calls"] == 1, row["id"]
+            assert row["without_expansion"]["model_calls"] == 1, row["id"]
+        if row["group"] == "partial" or row["id"] == "fema-07":
+            assert row["model_calls"] == 0, row["id"]
+            assert row["without_expansion"]["model_calls"] == 0, row["id"]

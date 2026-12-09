@@ -2,14 +2,27 @@
 
 import re
 import unicodedata
+from enum import Enum, auto
 
-CLAUSES = re.compile(r"[,，;；。！？?]|\band\s+(?=what|where|when|who|how)\b|以及|并且", re.I)
+CLAUSES = re.compile(r"[,，;；。！？?]|\band\s+(?=what|which|where|when|who|how)\b|以及|并且", re.I)
 SENTENCES = re.compile(r"(?<=[.!?])\s+|[。！？；;\n]+")
 COUNT = (
     r"(?:\d+(?:[.,]\d+)?|[零〇一二两三四五六七八九十百千万点]+|"
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
     r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
     r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand))"
+)
+TIME_UNIT = r"(?:s|sec(?:ond)?s?|min(?:ute)?s?|h|hrs?|hours?|days?|weeks?|months?|years?)\b"
+TIME_LENGTH = COUNT + r"\s*[- ]?\s*" + TIME_UNIT
+CHINESE_TIME_UNIT = r"(?:秒|分钟|小时|天|日|周|星期|月|年)"
+STORAGE_MEDIA = (
+    r"\b(?:usb(?: flash)? drives?|flash drives?|memory cards?|external (?:hard )?drives?|external ssds?)\b"
+    r"|(?:可移动)?闪存|U盘|移动硬盘|外(?:置|部)硬盘|存储卡"
+)
+STORAGE_ACTION = r"\b(?:sav\w+|stor\w+|back\s+up|backups?|cop(?:y|ies|ied))\b|保存|存放|存储|储存|备份|复制"
+STORAGE_QUESTION = (
+    r"(?=.*(?:\b(?:sav(?:e|ed|ing)|stor(?:e|ed|ing)|back\s+up)\b|保存|存放|备份|写入))"
+    r"(?=.*(?:存储介质|储存介质|存放介质|\b(?:storage media|storage devices?)\b))"
 )
 MEASUREMENT_UNITS = (
     (r"\bvoltage\b|电压", r"volts?\b|v\b|mv\b|kv\b|毫伏|千伏|伏(?:特)?"),
@@ -24,9 +37,46 @@ CHINESE_MEASUREMENT_DETAIL = re.compile(r"(?:值)?(?:是|为)?(?:多少(?![钱�
 WARRANTY = re.compile(r"\bwarrant(?:y|ies)\b|保修|质保", re.I)
 RULES = (
     (
-        r"\b(?:how long|duration|how often)\b|多久|多长时间|期限|时长",
-        COUNT + r"\s*[- ]?\s*(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b|"
-        + COUNT + r"\s*(?:个)?(?:秒|分钟|小时|天|日|周|星期|月|年)",
+        r"\bhow (?:often|frequently)\b|多久[^，。！？]{0,14}一次|每隔多久|频率是多少",
+        r"\bevery\s+(?:" + COUNT + r"\s+)?" + TIME_UNIT + r"|"
+        r"\b(?:once|twice|" + COUNT + r"\s+times?)\s+(?:per|each|a|an)\s+" + TIME_UNIT + r"|"
+        r"\b(?:daily|weekly|monthly|quarterly|annually|yearly)\b|"
+        + TIME_LENGTH + r"\s+intervals?\b|(?:每隔?|间隔)\s*(?:" + COUNT + r"\s*(?:个)?)?" + CHINESE_TIME_UNIT,
+        re.I,
+    ),
+    (
+        r"\b(?:how long|duration)\b|多久|多长时间|期限|时长|(?:几|多少)\s*" + CHINESE_TIME_UNIT + r"(?:以)?内",
+        TIME_LENGTH + r"|" + COUNT + r"\s*(?:个)?" + CHINESE_TIME_UNIT,
+        re.I,
+    ),
+    (
+        STORAGE_QUESTION,
+        r"(?=.*(?:" + STORAGE_ACTION + r"))(?=.*(?:" + STORAGE_MEDIA + r"))",
+        re.I,
+    ),
+    (
+        r"(?:哪种|哪类|什么)(?:样的)?信封[^。！？]{0,12}(?:寄回|邮寄)|(?:寄回|邮寄)[^。！？]{0,12}(?:哪种|哪类|什么)信封",
+        r"(?:已付邮资|预付(?:邮资)?|回邮|随附|附带|随件|贴(?:好|有)?邮票)[^，。！？]{0,6}信封",
+        0,
+    ),
+    (
+        r"用哪(?:种|一门)语言填写|填写[^，。！？]{0,14}(?:哪种|哪一门)语言",
+        r"用\s*(?:英文|英语|中文|汉语|西班牙语)\s*填写",
+        0,
+    ),
+    (
+        r"哪些(?:住房|住宅|房屋)(?:财务)?(?:文件|材料|证明)",
+        r"(?:住房|住宅|房屋)[^。！？]{0,60}(?:租赁协议|租约|房贷|房屋贷款|房契|房产证)",
+        0,
+    ),
+    (
+        r"证明宠物(?:归属|所有权)[^。！？]{0,12}(?:哪些|什么)|(?:哪些|什么)[^。！？]{0,12}证明宠物(?:归属|所有权)",
+        r"宠物所有权文件|宠物(?:登记|领养|注册)(?:证明|文件|记录)",
+        0,
+    ),
+    (
+        r"\bwhere\b.*\b(?:ducts?|exhaust)\b.*\bdischarg\w+\b",
+        r"\bdischarg\w+\s+(?:directly\s+)?(?:into|to)\s+(?:the\s+)?(?:crawlspaces?|attics?|walls?|outdoors)\b",
         re.I,
     ),
     (
@@ -58,18 +108,24 @@ RULES = (
 DETAIL_CHECKS = tuple((re.compile(question, re.I), re.compile(answer, flags)) for question, answer, flags in RULES)
 
 
-def question_has_evidence(question: str, passages: list[str]) -> bool:
-    """Check recognizable details, leaving open-ended questions to the model."""
+class EvidenceStatus(Enum):
+    SUFFICIENT = auto()
+    PARTIAL = auto()
+    INSUFFICIENT = auto()
+
+
+def assess_question_evidence(question: str, passages: list[str]) -> EvidenceStatus:
+    """Check each recognizable request, leaving open-ended questions to the model."""
     question = unicodedata.normalize("NFKC", question)
     sentences = [sentence for passage in passages for sentence in SENTENCES.split(unicodedata.normalize("NFKC", passage))]
+    checks = []
     for clause in CLAUSES.split(question):
         detail = next((answer for prompt, answer in DETAIL_CHECKS if prompt.search(clause)), None)
         if detail is not None:
             candidates = sentences
             if WARRANTY.search(clause):
                 candidates = [sentence for sentence in sentences if WARRANTY.search(sentence)]
-            if not any(detail.search(sentence) for sentence in candidates):
-                return False
+            checks.append(any(detail.search(sentence) for sentence in candidates))
             continue
         for subject, value in MEASUREMENTS:
             measurement = subject.search(clause)
@@ -79,6 +135,8 @@ def question_has_evidence(question: str, passages: list[str]) -> bool:
             asks_for_value = CHINESE_MEASUREMENT_DETAIL.match(suffix) or (
                 MEASUREMENT_PROMPT.search(clause[:measurement.start()]) and MEASUREMENT_DETAIL.match(suffix)
             )
-            if asks_for_value and not any(subject.search(sentence) and value.search(sentence) for sentence in sentences):
-                return False
-    return True
+            if asks_for_value:
+                checks.append(any(subject.search(sentence) and value.search(sentence) for sentence in sentences))
+    if all(checks):
+        return EvidenceStatus.SUFFICIENT
+    return EvidenceStatus.PARTIAL if any(checks) else EvidenceStatus.INSUFFICIENT

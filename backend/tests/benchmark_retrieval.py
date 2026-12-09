@@ -13,6 +13,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from doclab import assistant, retrieval
 from doclab.main import create_app
+from doclab.question_evidence import EvidenceStatus
 from test_assistant import api_root, index_file, local_model
 
 K_VALUES = (1, 3, 5, 8)
@@ -57,7 +58,7 @@ def evaluate_variant(client, root, query, gold, destination, calls, monkeypatch,
         hits.append(page if passage and passage in item["content"] else None)
 
     with monkeypatch.context() as patch:
-        patch.setattr(assistant, "question_has_evidence", lambda question, passages: True)
+        patch.setattr(assistant, "assess_question_evidence", lambda question, passages: EvidenceStatus.SUFFICIENT)
         baseline_calls = model_attempt(client, root, query, destination, calls, case_id)
     model_calls = model_attempt(client, root, query, destination, calls, case_id)
     recall = None
