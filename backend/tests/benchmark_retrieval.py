@@ -45,7 +45,7 @@ def model_attempt(client, root, query, destination, calls, case_id):
     return len(calls) - call_count
 
 
-def evaluate_variant(client, root, query, gold, destination, calls, monkeypatch, case_id):
+def evaluate_variant(client, root, query, gold, destination, calls, monkeypatch, case_id, *, review=False):
     response = client.post(root + "/evidence", json=query)
     sources = response.raise_for_status().json()["data"]["sources"]
     pages = [item["page_number"] for item in sources]
@@ -63,15 +63,18 @@ def evaluate_variant(client, root, query, gold, destination, calls, monkeypatch,
     recall = None
     if gold:
         recall = {k: len({page for page in hits[:k] if page is not None}) / len(gold) for k in K_VALUES}
-    return {
+    result = {
         "gold_pages": list(gold), "retrieved_pages": pages,
         "first_hit_rank": next((rank for rank, hit in enumerate(hits, 1) if hit is not None), None),
         "recall": recall,
         "baseline_model_calls": baseline_calls, "model_calls": model_calls,
     }
+    if review:
+        result["top_fragments"] = [{"page": item["page_number"], "content": item["content"]} for item in sources[:3]]
+    return result
 
 
-def evaluate_case(client, root, case, document, destination, calls, monkeypatch):
+def evaluate_case(client, root, case, document, destination, calls, monkeypatch, *, review=False):
     scope = case.get("page")
     gold = {int(page): text for page, text in case["gold"].items()}
     for page, text in gold.items():
@@ -82,10 +85,10 @@ def evaluate_case(client, root, case, document, destination, calls, monkeypatch)
     args = (client, root, query, gold, destination, calls, monkeypatch, case["id"])
     with monkeypatch.context() as patch:
         patch.setattr(retrieval, "query_aliases", lambda question: [])
-        literal = evaluate_variant(*args)
+        literal = evaluate_variant(*args, review=review)
     return {
         "id": case["id"], "group": case["group"], "question": case["question"], "scope": scope,
-        **evaluate_variant(*args), "without_expansion": literal,
+        **evaluate_variant(*args, review=review), "without_expansion": literal,
     }
 
 

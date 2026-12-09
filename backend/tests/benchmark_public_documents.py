@@ -1,0 +1,57 @@
+"""Opt-in evaluation with public PDFs supplied in a local directory."""
+
+import json
+import os
+from hashlib import file_digest, sha256
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from pypdf import PdfReader
+
+from benchmark_retrieval import evaluate_case, summarize
+from doclab.main import create_app
+from test_assistant import api_root, index_file, local_model
+
+
+def test_public_document_benchmark(tmp_path, local_model, monkeypatch):
+    source_dir = os.environ.get("DOCLAB_BENCHMARK_PDF_DIR")
+    if not source_dir:
+        pytest.skip("Set DOCLAB_BENCHMARK_PDF_DIR to the directory containing the pinned public PDFs")
+    fixture = Path(__file__).with_name("public_document_cases.json").read_bytes()
+    dataset = json.loads(fixture)
+    cases = dataset["cases"]
+    assert cases and len({case["id"] for case in cases}) == len(cases)
+    review = os.environ.get("DOCLAB_BENCHMARK_REVIEW") == "1"
+    destination, calls = local_model
+
+    with TestClient(create_app(tmp_path / "data")) as client:
+        documents = {}
+        for name, metadata in dataset["documents"].items():
+            path = Path(source_dir) / (name + ".pdf")
+            with path.open("rb") as pdf:
+                assert file_digest(pdf, "sha256").hexdigest() == metadata["sha256"], name
+                pdf.seek(0)
+                pages = [" ".join((page.extract_text() or "").split()) for page in PdfReader(pdf).pages]
+            root, _ = api_root(client, path)
+            status = index_file(client, root)
+            assert status["status"] == "succeeded", (name, status)
+            documents[name] = (root, pages)
+
+        results = []
+        for case in cases:
+            root, pages = documents[case["document"]]
+            row = evaluate_case(client, root, case, pages, destination, calls, monkeypatch, review=review)
+            results.append({"document": case["document"], **row})
+
+    comparison = [row["without_expansion"] for row in results]
+    print(json.dumps({
+        "dataset_sha256": sha256(fixture).hexdigest(),
+        "without_expansion": summarize(comparison),
+        "with_expansion": summarize(results),
+        "by_document": {name: {
+            "without_expansion": summarize([row["without_expansion"] for row in results if row["document"] == name]),
+            "with_expansion": summarize([row for row in results if row["document"] == name]),
+        } for name in documents},
+        "cases": results,
+    }, ensure_ascii=False, indent=2))

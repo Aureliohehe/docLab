@@ -1,0 +1,42 @@
+{
+  "documents": {
+    "epa-iaq-upgrades": {"sha256": "e7a2f350a9c47cefca24e08526f5b3fb206fd845392c96fc805f47ac5b4fb9ef"},
+    "nist-humidity": {"sha256": "cb23751ea6d947b1d593575ea7ab60e2d44591678ee2d48e48285032f5dae38f"},
+    "census-zh-guide": {"sha256": "c174435752d89486e7be3cf0a3d7ecbb4e4d6e297a92caa62bd5fc9ac0b05b85"},
+    "fema-zh-documents": {"sha256": "b6356c9b097df50ce215575fa8d39586a139f8d35639948ebdcf6f9080cc1753"}
+  },
+  "cases": [
+    {"id": "epa-01", "document": "epa-iaq-upgrades", "group": "paraphrase", "question": "Which operating timetable options are specified for upgrading an existing mechanical ventilation system in a dwelling?", "gold": {"61": "intermittent operating schedule"}},
+    {"id": "epa-02", "document": "epa-iaq-upgrades", "group": "paraphrase", "question": "How long should the bathroom vent fan continue to run after someone leaves when it uses an automatic timer?", "gold": {"59": "20 minutes or more"}},
+    {"id": "epa-03", "document": "epa-iaq-upgrades", "group": "scoped", "page": 58, "question": "Where must clothes dryer exhaust ducts avoid discharging under the assessment protocol?", "gold": {"58": "crawlspaces or attics"}},
+    {"id": "epa-04", "document": "epa-iaq-upgrades", "group": "cross_page", "question": "Where must clothes dryer exhaust ducts avoid discharging, and how long should a bathroom vent fan run on its timer after the occupant leaves?", "gold": {"58": "crawlspaces or attics", "59": "20 minutes or more"}},
+    {"id": "epa-05", "document": "epa-iaq-upgrades", "group": "scoped", "page": 61, "question": "How often should homeowners inspect the exhaust grilles?", "gold": {"61": "at least once per year"}},
+    {"id": "epa-06", "document": "epa-iaq-upgrades", "group": "no_answer", "page": 59, "question": "What is the voltage of the bathroom vent fan with automatic controls?", "gold": {}},
+    {"id": "epa-07", "document": "epa-iaq-upgrades", "group": "no_answer", "page": 59, "question": "Which brand of motion sensor does the bathroom exhaust fan recommendation prescribe?", "gold": {}},
+    {"id": "epa-08", "document": "epa-iaq-upgrades", "group": "partial", "page": 58, "question": "Where must clothes dryer exhaust ducts avoid discharging, and how long should a bathroom vent fan run on its timer after the occupant leaves?", "gold": {}},
+    {"id": "nist-01", "document": "nist-humidity", "group": "keyword", "question": "How often does the data-acquisition computer record readings and how long does that acquisition run last?", "gold": {"34": "30 s intervals"}},
+    {"id": "nist-02", "document": "nist-humidity", "group": "paraphrase", "question": "How frequently are the final saturator pressure and temperature measurement systems cross-checked?", "gold": {"35": "every four months"}},
+    {"id": "nist-03", "document": "nist-humidity", "group": "scoped", "page": 33, "question": "What frost-point cutoff determines when hygrometers are connected directly to the output of the 2-P generator?", "gold": {"33": "−15 °C"}},
+    {"id": "nist-04", "document": "nist-humidity", "group": "cross_page", "question": "Which liquid is used to clean chilled hygrometer mirrors, and which minutes of the data-acquisition run are averaged for the final values?", "gold": {"33": "ethanol", "34": "last 20 minutes"}},
+    {"id": "nist-05", "document": "nist-humidity", "group": "scoped", "page": 4, "question": "Where must hygrometers requiring a test chamber be calibrated, according to the service overview?", "gold": {"4": "NIST 2-P Mark II Generator"}},
+    {"id": "nist-06", "document": "nist-humidity", "group": "no_answer", "page": 34, "question": "What is the voltage of the data-acquisition computer during calibration?", "gold": {}},
+    {"id": "nist-07", "document": "nist-humidity", "group": "no_answer", "page": 4, "question": "What is the exact fee for calibrating a chilled-mirror hygrometer?", "gold": {}},
+    {"id": "nist-08", "document": "nist-humidity", "group": "partial", "page": 32, "question": "Where are the final calibration results placed, and who signed the resulting report?", "gold": {}},
+    {"id": "census-01", "document": "census-zh-guide", "group": "scoped", "page": 1, "question": "封面上预算办公室的批准文号有效期到哪一天？", "gold": {"1": "11/30/2021"}},
+    {"id": "census-02", "document": "census-zh-guide", "group": "keyword", "question": "按照指南对宪法的说明，人口普查多久开展一次？", "gold": {"2": "每十年"}},
+    {"id": "census-03", "document": "census-zh-guide", "group": "cross_page", "question": "2020 年 4 月 1 日在这里暂住而没有固定住址的人是否要计入？未满一岁的婴儿应填写几岁？", "gold": {"3": "在此处暂住", "5": "请填 0 岁"}},
+    {"id": "census-04", "document": "census-zh-guide", "group": "scoped", "page": 5, "question": "应使用哪种语言填写第一个人的姓名？", "gold": {"5": "用英文填写"}},
+    {"id": "census-05", "document": "census-zh-guide", "group": "paraphrase", "question": "寄回填完的英文纸质表格时，应使用随件一起收到的哪一种信封？", "gold": {"8": "已付邮资信封"}},
+    {"id": "census-06", "document": "census-zh-guide", "group": "no_answer", "page": 4, "question": "如果普查局为核实信息而来电，来电显示会出现哪个电话号码？", "gold": {}},
+    {"id": "census-07", "document": "census-zh-guide", "group": "no_answer", "page": 8, "question": "寄回英文问卷的已付邮资信封最高能装多少克？", "gold": {}},
+    {"id": "census-08", "document": "census-zh-guide", "group": "partial", "page": 5, "question": "应使用哪种语言填写第一个人的姓名，完成的纸质问卷应当用什么信封寄回？", "gold": {}},
+    {"id": "fema-01", "document": "fema-zh-documents", "group": "keyword", "question": "用于证明宠物归属的文件有哪些？", "gold": {"1": "宠物所有权文件"}},
+    {"id": "fema-02", "document": "fema-zh-documents", "group": "cross_page", "question": "为灾后联系应在文件中包含什么电话号码，医疗信息清单又需要记录哪些用药相关事项？", "gold": {"1": "紧急联系电话号码", "2": "药物、免疫、过敏"}},
+    {"id": "fema-03", "document": "fema-zh-documents", "group": "scoped", "page": 3, "question": "这份指南建议把密码保护的重要文件电子副本保存在哪些便携存储介质中？", "gold": {"3": "可移动闪存或外部硬盘"}},
+    {"id": "fema-04", "document": "fema-zh-documents", "group": "keyword", "question": "住宅或收入受到灾难影响后，这些文件可用于向哪两类机构或计划申请帮助？", "gold": {"2": "政府灾难援助计划"}},
+    {"id": "fema-05", "document": "fema-zh-documents", "group": "paraphrase", "question": "承租人去世或无法自主以后，关于哪些人可以开启保险箱，指南建议向谁或查什么来确认？", "gold": {"3": "询问您的银行"}},
+    {"id": "fema-06", "document": "fema-zh-documents", "group": "no_answer", "page": 3, "question": "文中提到的保险箱保修期限是多久？", "gold": {}},
+    {"id": "fema-07", "document": "fema-zh-documents", "group": "no_answer", "page": 2, "question": "这份清单规定政府灾难援助计划必须在几天内批复？", "gold": {}},
+    {"id": "fema-08", "document": "fema-zh-documents", "group": "partial", "page": 1, "question": "用于证明宠物归属的文件有哪些，住宅申请灾难援助时应准备哪些住房财务文件？", "gold": {}}
+  ]
+}

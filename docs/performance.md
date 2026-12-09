@@ -86,3 +86,41 @@ ReportLab 生成 10、100、500 页文本 PDF，每页包含标题和 12 行短�
 原两组中检齐证据的 20 道题逐题通过，原基线漏检的两道英文改写题现可召回。三组共 22 道无答案题在启用证据检查时均未调用模型，扩展前后均为 0/22。英文验证集中，关于排期和湿度传感器的改写仍有干扰页排在正确证据前，因此召回提升主要集中在前三个片段。正式问答仍发送原问题和基于授权页码筛选出的原文片段，引用跳转使用原页。 [检索实现](../backend/doclab/retrieval.py) · [接口回归](../backend/tests/test_assistant.py)
 
 查询扩展当前覆盖 6 组英文词项或词组，匹配完整短语，并在原词项分数上增加较低的别名权重。已有索引可以直接使用。上述样本衡量已定义别名在新题和新文档中的表现。词表之外的改写、真实文档的词义歧义和模型回答质量仍待验证。
+
+## 公开真实 PDF 验证
+
+2026-12-09 · 应用基线 `241e608`。四份出版物共 186 个 PDF 物理页，逐题标注 32 道问题。20 道有答案题中有 4 道需要跨页证据。其余 12 道中，8 道询问所选范围未给出的事实，4 道的范围仅能支持问题的一部分。测试经实际上传、索引、原文检索和问答接口运行。两种检索配置都开启现行证据检查，模型调用由本机模拟服务记录。 [题目与原件摘要](../backend/tests/public_document_cases.json) · [验证脚本](../backend/tests/benchmark_public_documents.py)
+
+| 发布方与内容 | PDF 页数 | 复跑所用文件名与来源 |
+| --- | ---: | --- |
+| EPA · 独栋住宅改造的室内空气质量指南 | 127 | `epa-iaq-upgrades.pdf` · [原件](https://www.epa.gov/sites/default/files/2021-05/documents/epa-oria_singlefamilyprotocols_2021_final_508.pdf) |
+| NIST · 混合湿度发生器校准湿度计，SP 250-83 | 48 | `nist-humidity.pdf` · [原件](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication250-83.pdf) |
+| 美国人口普查局 · 2020 年人口普查简体中文指南 | 8 | `census-zh-guide.pdf` · [原件](https://www2.census.gov/programs-surveys/decennial/2020/resources/language-materials/guides/Chinese-Simplified-Guide.pdf) |
+| FEMA · 保护重要文件和贵重物品，简体中文版 | 3 | `fema-zh-documents.pdf` · [原件](https://www.ready.gov/sites/default/files/2022-08/ready-gov_safeguard-critical-documents-and-valuables_chinese_sim.pdf) |
+
+原件用于本地评估，仓库保留题目、简短证据定位词和 SHA-256。EPA 说明其材料可用于非商业、科研和教育用途，个别文件适用各自声明。NIST 说明其联邦政府出版物通常在美国属于公有领域。 [EPA 使用说明](https://www.epa.gov/web-policies-and-procedures/epa-disclaimers) · [NIST 图书馆说明](https://www.nist.gov/nist-research-library/library-faqs)
+
+按上表文件名下载四份原件到同一目录，从项目根目录运行。脚本检查原件哈希和标注页上的定位词。设置 `DOCLAB_BENCHMARK_REVIEW=1` 可在本地查看每种配置的前三个原文片段，用于人工复核。
+
+```bash
+(cd backend && DOCLAB_BENCHMARK_PDF_DIR=/path/to/pdfs uv run pytest -q -s tests/benchmark_public_documents.py)
+```
+
+| 指标 | 关闭英文查询扩展 | 开启英文查询扩展 |
+| --- | ---: | ---: |
+| Recall@1 | 85.0% | 85.0% |
+| Recall@3 | 95.0% | 100.0% |
+| Recall@8 | 100.0% | 100.0% |
+| MRR | 0.963 | 0.975 |
+| 无答案或证据不全却调用模型 | 7/12（58.3%） | 7/12（58.3%） |
+| 检齐标注证据后仍被拦截 | 2/20（10.0%） | 2/20（10.0%） |
+
+人工复核开启扩展后有答案题的首位片段、跨页题及异常案例的前三个片段。15 道题的首位片段支持完整答案，4 道跨页题的首位只支持一部分，另外 1 道的首位片段只介绍相关主题。出处页码按 PDF 实际顺序计。以下错误在两种检索配置下均可复现。
+
+| 题号 | 人工复核 |
+| --- | --- |
+| `epa-01` | 第 60 页介绍通风系统配置，第 61 页才说明运行排期。扩展将第 61 页中支持答案的片段从第 4 位升至第 2 位，首位仍是第 60 页。 [EPA PDF 第 60 页](https://www.epa.gov/sites/default/files/2021-05/documents/epa-oria_singlefamilyprotocols_2021_final_508.pdf#page=60) |
+| `epa-05`、`fema-03` | 首位片段已分别给出检查频率和电子副本的存储介质，规则仍拒绝调用。现有模式分别漏认以次数表达的周期，以及闪存和硬盘这一类存储介质。 [EPA PDF 第 61 页](https://www.epa.gov/sites/default/files/2021-05/documents/epa-oria_singlefamilyprotocols_2021_final_508.pdf#page=61) · [FEMA PDF 第 3 页](https://www.ready.gov/sites/default/files/2022-08/ready-gov_safeguard-critical-documents-and-valuables_chinese_sim.pdf#page=3) |
+| `epa-07`、`nist-07`、`census-08` | 所选页分别提及感应器类型、校准服务和姓名填写要求，但缺少所问的品牌、费用数值或邮寄要求，仍触发模型调用。 [EPA PDF 第 59 页](https://www.epa.gov/sites/default/files/2021-05/documents/epa-oria_singlefamilyprotocols_2021_final_508.pdf#page=59) · [NIST PDF 第 4 页](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication250-83.pdf#page=4) · [人口普查指南第 5 页](https://www2.census.gov/programs-surveys/decennial/2020/resources/language-materials/guides/Chinese-Simplified-Guide.pdf#page=5) |
+
+按这批样本，优先修正证据检查的误拦截和对复合问题的部分证据放行，并用这套真实文档和三组合成样本复验。随后检查排期等词义相关但首位片段缺少所问细节的排序问题。模型调用次数来自本地模拟服务，真实模型的拒答和引用忠实度仍待评估。
