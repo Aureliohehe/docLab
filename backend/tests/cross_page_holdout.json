@@ -1,0 +1,23 @@
+{
+  "documents": {
+    "en": [
+      "Inspect the workshop filters twice per year. The record lists the model, position, and condition of the workshop filters inspected. Inspect the workshop filters twice per year. During an inspection, technicians check the filter frame for loose fittings and record any visible wear. The record of workshop filters inspected explains how to report a damaged frame. Include the equipment identifier and the date the workshop filters were inspected. Inspect the workshop filters twice per year. Notes about a damaged screen are kept in the maintenance binder along with the list of workshop filters inspected. The supervisor reviews the list of workshop filters inspected before assigning repairs. As a reminder, inspect the workshop filters twice per year. State whether a replacement was installed for the workshop filters inspected. Note where spare screens are kept. The technician reviews the workshop filters inspected and reports the condition of each screen at the next meeting.",
+      "The commissioning report was signed by Evelyn Reed. Keep the file in the project archive. The archive intake form asks for a project identifier, a contact address, and the date of submission. Number the attachments in order before sending the package to the office. If a folder contains loose sheets, secure them before placing it in the cabinet. Retain the originals in their alphabetical order. Requests to consult the archived materials may be placed at the records desk during staffed hours.",
+      "Workshop filters inspection and commissioning report. The commissioning report checklist records workshop filters, the inspection procedure, and whether the report was signed. Leave blank fields for the inspection interval and signatory."
+    ],
+    "zh": [
+      "档案电子副本请备份到移动硬盘。档案电子副本保存前须登记，存储介质要贴有档案编号。",
+      "排水泵每隔两周检查一次，检查时须记录运行状态。",
+      "电子副本存储介质和排水泵检查频率的登记表。请填写电子副本存储介质，并填写排水泵多久检查一次。",
+      "档案电子副本存储介质说明。排水泵检查频率以设备记录为准。存储介质和排水泵检查频率应分别登记。"
+    ]
+  },
+  "cases": [
+    {"id": "cross-01", "document": "en", "group": "duplicate_page", "question": "How often are the workshop filters inspected and who signed the commissioning report?", "gold": {"1": "the workshop filters twice per year.", "2": "The commissioning report was signed by Evelyn Reed."}},
+    {"id": "cross-02", "document": "en", "group": "partial", "page": 1, "question": "How often are the workshop filters inspected and who signed the commissioning report?", "gold": {}},
+    {"id": "cross-03", "document": "en", "group": "single_page", "question": "Who signed the commissioning report?", "gold": {"2": "The commissioning report was signed by Evelyn Reed."}},
+    {"id": "cross-04", "document": "zh", "group": "cross_page", "question": "档案电子副本应该保存在哪些存储介质中，排水泵多久检查一次？", "gold": {"1": "档案电子副本请备份到移动硬盘。", "2": "排水泵每隔两周检查一次"}},
+    {"id": "cross-05", "document": "zh", "group": "partial", "page": 2, "question": "档案电子副本应该保存在哪些存储介质中，排水泵多久检查一次？", "gold": {}},
+    {"id": "cross-06", "document": "zh", "group": "single_page", "question": "排水泵多久检查一次？", "gold": {"2": "排水泵每隔两周检查一次"}}
+  ]
+}

@@ -179,9 +179,13 @@ def test_partial_question_keeps_evidence_available(workspace, local_model):
         assert "请缩小问题范围" in partial.text and "event: done" in partial.text
         assert not calls
 
+        evidence = client.post(root + "/evidence", json={**query, "page": None}).json()["data"]["sources"]
+        assert {item["page_number"] for item in evidence} == {1, 2}
+        assert len({item["chunk_id"] for item in evidence}) == len(evidence) <= 8
         complete = client.post(root + "/analysis", json={**request, "page": None})
         assert complete.status_code == 200
         assert "event: citation" in complete.text and "event: done" in complete.text
+        assert f'"page_number": {evidence[0]["page_number"]}' in complete.text
         assert len(calls) == 1 and len(calls[0]["sources"]) == 2
 
 

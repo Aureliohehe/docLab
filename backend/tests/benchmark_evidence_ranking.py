@@ -39,6 +39,7 @@ def ranking_variants(client, root, case, destination, calls, monkeypatch, *, rev
     for name, reranker in (("baseline", lambda question, chunks: chunks), ("proximity", proximity_rerank)):
         with monkeypatch.context() as patch:
             patch.setattr(assistant, "rerank_candidates", reranker)
+            patch.setattr(assistant, "cover_question_parts", lambda question, chunks, ranked: ranked)
             variants[name] = evaluate_variant(client, root, query, gold, destination, calls, monkeypatch,
                                               case["id"], review=review)
     return variants
@@ -54,6 +55,7 @@ def ranking_summary(rows):
 
 
 def test_ranking_holdout(tmp_path, local_model, monkeypatch):
+    monkeypatch.setattr(assistant, "cover_question_parts", lambda question, chunks, ranked: ranked)
     dataset = json.loads(Path(__file__).with_name("ranking_holdout.json").read_text(encoding="utf-8"))
     registerFont(UnicodeCIDFont("STSong-Light"))
     fonts = {"en": "Helvetica", "zh": "STSong-Light"}

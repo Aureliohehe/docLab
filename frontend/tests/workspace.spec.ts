@@ -149,6 +149,40 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await expect(page.getByRole('article').getByText('已完成')).toBeVisible()
 })
 
+test('复合问答提示指定页证据不足，并能分别跳到两页引用', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('cross-page-evidence.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, '--cross-page'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
+  await page.getByTestId('pdf-upload').setInputFiles(pdf)
+  await page.getByRole('link', { name: 'cross-page-evidence.pdf', exact: true }).click()
+  await page.getByRole('button', { name: '文档助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await assistant.getByRole('button', { name: '建立索引', exact: true }).click()
+  await assistant.getByRole('textbox', { name: '问题或关键词' }).fill(
+    'How often are the workshop filters inspected and who signed the commissioning report?',
+  )
+  const scope = assistant.getByRole('combobox', { name: '检索范围' })
+  const ask = assistant.getByRole('button', { name: '向 AI 提问' })
+  await scope.selectOption('page')
+  await assistant.getByRole('checkbox').check()
+  await ask.click()
+  await expect(assistant.getByRole('status').filter({ hasText: '只能回答部分问题' })).toBeVisible()
+
+  await scope.selectOption('all')
+  await ask.click()
+  const first = assistant.getByRole('button', { name: '查看引用 S1，第 1 页' })
+  const second = assistant.getByRole('button', { name: '查看引用 S2，第 2 页' })
+  await second.click()
+  await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeVisible()
+  await first.click()
+  await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
+})
+
 test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', async ({ page }, testInfo) => {
   test.setTimeout(45000)
   const pdf = testInfo.outputPath('knowledge-research.pdf')

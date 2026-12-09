@@ -106,6 +106,27 @@ ReportLab 生成 10、100、500 页文本 PDF，每页包含标题和 12 行短�
 (cd backend && DOCLAB_BENCHMARK_PDF_DIR=/path/to/pdfs uv run pytest -q -s tests/benchmark_public_documents.py)
 ```
 
+## 跨页证据覆盖对照
+
+以 `ef5e19e` 为基线。保留既有首位重排，比较是否启用分问召回。新增中英文原创样本共 6 道题，包含跨页证据、同页片段占位、指定页缺少另一部分证据及单页对照。先检查排在前三位的片段能否覆盖每个可识别的子问，只为覆盖不足的子问在原有文档和页码范围内再次检索。选中片段按 ID 合并去重，最多返回 8 个，发送给模型的问题保留用户原文。 [检索实现](../backend/doclab/evidence_ranking.py) · [新增验证题](../backend/tests/cross_page_holdout.json)
+
+| 指标 | 现有排序 | 加入分问召回 |
+| --- | ---: | ---: |
+| 原独立排序集跨页题前三位检齐 | 0/2 | 2/2 |
+| 新增跨页集前三位检齐 | 0/2 | 2/2 |
+| 新增跨页集指定页缺证据却调用模型 | 0/2 | 0/2 |
+| 公开 PDF 跨页题前三位检齐 | 4/4 | 4/4 |
+| 公开 PDF 单页题首位完整支持 | 16/16 | 16/16 |
+| 公开 PDF 有答案误拦截 | 0/20 | 0/20 |
+| 公开 PDF 无答案或证据不全误调用 | 4/12 | 4/12 |
+
+`cross-01` 的首三位原来自第 3、1、1 页，处理后来自第 1、2、3 页，第 2 页的签署证据进入前三位。浏览器回归先限制到第 1 页验证部分证据提示，再切到整份文档，分别点击两个引用跳回第 1 页和第 2 页。公开 PDF 的 Recall@3 保持 100%。目前仅为可独立识别的 2–3 个子问启用分问召回，省略主语、依赖会话上下文和更多子问的效果仍需验证。 [接口回归](../backend/tests/test_assistant.py) · [浏览器回归](../frontend/tests/workspace.spec.ts)
+
+```bash
+(cd backend && uv run pytest -q -s tests/benchmark_cross_page.py)
+(cd backend && DOCLAB_BENCHMARK_PDF_DIR=/path/to/pdfs uv run pytest -q -s tests/benchmark_public_documents.py)
+```
+
 | 指标 | 关闭英文查询扩展 | 开启英文查询扩展 |
 | --- | ---: | ---: |
 | Recall@1 | 85.0% | 85.0% |

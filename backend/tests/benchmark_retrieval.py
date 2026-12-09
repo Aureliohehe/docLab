@@ -9,23 +9,18 @@ import pytest
 from fastapi.testclient import TestClient
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.pdfmetrics import registerFont
-from reportlab.pdfgen.canvas import Canvas
 
 from doclab import assistant, retrieval
 from doclab.main import create_app
 from doclab.question_evidence import EvidenceStatus
+from pdf_fixture import write_text_pdf
 from test_assistant import api_root, index_file, local_model
 
 K_VALUES = (1, 3, 5, 8)
 
 
 def index_pdf(client, path, pages, font):
-    pdf = Canvas(str(path))
-    for text in pages:
-        pdf.setFont(font, 12)
-        pdf.drawString(72, 720, text)
-        pdf.showPage()
-    pdf.save()
+    write_text_pdf(path, pages, font)
     root, _ = api_root(client, path)
     assert index_file(client, root)["status"] == "succeeded"
 
@@ -33,7 +28,8 @@ def index_pdf(client, path, pages, font):
     for page, text in enumerate(pages, 1):
         response = client.post(root + "/evidence", json={"mode": "summary", "page": page})
         samples = response.raise_for_status().json()["data"]["sources"]
-        assert any(text in item["content"] for item in samples), (path.name, page, samples)
+        anchors = [text] if len(text) <= retrieval.CHUNK_SIZE else [text[:80], text[-80:]]
+        assert all(any(anchor in item["content"] for item in samples) for anchor in anchors), (path.name, page, samples)
     return root
 
 

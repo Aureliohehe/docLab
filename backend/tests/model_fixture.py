@@ -30,7 +30,8 @@ class ModelHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for piece in ("证据包含：", sources[0]["content"], " [S", "1] [S99]"):
+        second_citation = " [S2]" if data["mode"] == "question" and len(sources) > 1 else ""
+        for piece in ("证据包含：", sources[0]["content"], " [S", f"1]{second_citation} [S99]"):
             self.wfile.write(("data: " + json.dumps({
                 "choices": [{"delta": {"content": piece}}]
             }, ensure_ascii=False) + "\r\n\r\n").encode())
