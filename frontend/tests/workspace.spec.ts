@@ -63,6 +63,11 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: '开始文内搜索' }).click()
   await expect(page.getByText('在 1 页找到结果')).toBeVisible()
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3')
+  await page.reload()
+  await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
+  await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('link', { name: 'course-research.pdf', exact: true }).click()
+  await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: '提取页面' }).click()
   await page.getByLabel('页码范围').fill('3')
   await page.getByRole('button', { name: '开始处理' }).click()
@@ -179,6 +184,8 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await history.selectOption({ label: '将选中文字翻译为 中文' })
   await expect(assistant.getByRole('heading', { name: '选区翻译', exact: true })).toBeVisible()
   await expect(assistant.getByRole('button', { name: '查看引用 S1，第 2 页' })).toBeVisible()
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3')
   await assistant.getByRole('button', { name: '保存为笔记' }).click()
   await expect(page.getByRole('heading', { name: '知识笔记' })).toBeVisible()
   const editor = page.getByRole('textbox', { name: 'Markdown 正文' })
@@ -197,6 +204,32 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: /extract.pdf/ }).click()
   expect((await download).suggestedFilename()).toBe('extract.pdf')
+})
+
+test('OCR 在页数上限内可用，超限时可跳到预选原件的拆分工具', async ({ page }, testInfo) => {
+  await page.route('**/api/settings', (route) => route.fulfill({ json: { data: {
+    ocr_language: 'eng', ocr_max_pages: 20,
+  } } }))
+  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  for (const pages of [20, 21]) {
+    const name = `ocr-${pages}.pdf`
+    const pdf = testInfo.outputPath(name)
+    execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'OCR page limit', String(pages)], {
+      cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+    })
+    await page.goto('/')
+    await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
+    await page.getByTestId('pdf-upload').setInputFiles(pdf)
+    await page.getByRole('link', { name, exact: true }).click()
+    await page.getByRole('button', { name: '文档助手', exact: true }).click()
+    await expect(assistant.getByText('英语 · 最多 20 页')).toBeVisible()
+    if (pages === 20) await expect(assistant.getByRole('button', { name: 'OCR 识别扫描页' })).toBeEnabled()
+  }
+  await expect(assistant.getByText(/有 21 页，超出 OCR 页数限制/)).toBeVisible()
+  await expect(assistant.getByRole('button', { name: 'OCR 识别扫描页' })).toHaveCount(0)
+  await assistant.getByRole('link', { name: '拆分 PDF' }).click()
+  await expect(page.getByRole('heading', { name: '拆分 PDF' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '移除 ocr-21.pdf' })).toBeVisible()
 })
 
 test('键盘可打开文档搜索，主要页面通过自动无障碍检查', async ({ page }) => {

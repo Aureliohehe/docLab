@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from reportlab.pdfgen.canvas import Canvas
 
 from doclab.main import create_app
+from doclab.settings import OCR_MAX_PAGES
 from pdf_fixture import write_pdf
 from test_assistant import api_root, wait_for_index
 from test_workspace import task
@@ -66,3 +67,19 @@ def test_ocr_recognizes_raster_and_builds_index(library):
     assert job["operation"] == "ocr"
     artifact = client.get(f"/api/artifacts/{job['artifacts'][0]['id']}/file")
     assert "Reference notes" in artifact.text
+
+
+def test_ocr_page_limit(library, monkeypatch):
+    client, source = library
+    monkeypatch.setitem(client.app.state.capabilities, "ocr_languages", ["eng"])
+    write_pdf(source, "OCR page limit", pages=OCR_MAX_PAGES)
+    root, _ = api_root(client, source)
+    assert client.post(f"{root}/index?method=ocr").status_code == 202
+    assert wait_for_index(client, f"{root}/index")["status"] == "succeeded"
+
+    oversized = source.with_name("oversized.pdf")
+    write_pdf(oversized, "OCR page limit", pages=OCR_MAX_PAGES + 1)
+    root, _ = api_root(client, oversized)
+    response = client.post(f"{root}/index?method=ocr")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "ocr_too_large"

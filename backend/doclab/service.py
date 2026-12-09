@@ -1,6 +1,7 @@
 import json
-import re
+import logging
 import os
+import re
 import signal
 import shutil
 import subprocess
@@ -16,6 +17,9 @@ from sqlalchemy.orm import sessionmaker
 from .models import Artifact, DocumentChunk, DocumentIndex, Task, identifier, timestamp
 from .pdf_worker import MAX_PAGES
 from .retrieval import chunks_for_pages
+
+logger = logging.getLogger(__name__)
+STAGING_ID = re.compile(r"[0-9a-f]{32}")
 
 
 class Problem(Exception):
@@ -60,14 +64,29 @@ class WorkspaceService:
         self.staging = root / "staging"
         for folder in (self.originals, self.artifacts, self.staging):
             folder.mkdir(parents=True, exist_ok=True)
-        # The local deployment uses one API process per data directory.
+        # The app holds the data directory lock during recovery.
         with sessions.begin() as db:
             db.execute(update(Task).where(Task.status.in_(ACTIVE_TASKS)).values(
                 status="failed", error="服务已重启，请重新提交任务。"
             ))
+        self.clean_staging()
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.slots = BoundedSemaphore(2)
         self.write_lock = Lock()
+
+    def clean_staging(self):
+        if self.staging.is_symlink():
+            return
+        for entry in self.staging.iterdir():
+            if entry.is_symlink():
+                continue
+            try:
+                if entry.suffix == ".upload" and STAGING_ID.fullmatch(entry.stem) and entry.is_file():
+                    entry.unlink(missing_ok=True)
+                elif STAGING_ID.fullmatch(entry.name) and entry.is_dir():
+                    shutil.rmtree(entry)
+            except OSError:
+                logger.warning("Could not remove a stale DocLab staging entry", exc_info=True)
 
     def pdf(self, payload: dict):
         if not self.slots.acquire(timeout=2):

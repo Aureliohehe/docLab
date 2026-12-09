@@ -4,9 +4,11 @@ from pathlib import Path
 from reportlab.pdfgen.canvas import Canvas
 
 
-def write_pdf(path: Path, title: str):
+def write_pdf(path: Path, title: str, pages: int = 3):
     pdf = Canvas(str(path))
-    for index, text in enumerate(("Methods and evidence", "Reference notes", "Final conclusion"), 1):
+    headings = ["Methods and evidence", "Reference notes", "Final conclusion"]
+    for index in range(1, pages + 1):
+        text = headings[index - 1] if index <= len(headings) else f"Reading sample {index}"
         key = f"page-{index}"
         pdf.bookmarkPage(key)
         pdf.addOutlineEntry(text, key)
@@ -19,4 +21,4 @@ def write_pdf(path: Path, title: str):
 
 
 if __name__ == "__main__":
-    write_pdf(Path(sys.argv[1]), sys.argv[2])
+    write_pdf(Path(sys.argv[1]), sys.argv[2], *map(int, sys.argv[3:]))

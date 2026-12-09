@@ -14,6 +14,7 @@ GlobalWorkerOptions.workerSrc = worker
 const assets = import.meta.env.BASE_URL + 'pdfjs/'
 const route = useRoute()
 const id = String(route.params.id)
+const readingPageKey = `doclab-reading-page:${id}`
 const record = ref<DocumentRecord>()
 const pdf = shallowRef<PDFDocumentProxy>()
 const canvas = ref<HTMLCanvasElement>()
@@ -102,9 +103,19 @@ watch(page, (value) => { selected.value = ''; pageInput.value = String(value); s
 watch(() => route.query.page, (value) => { if (value && pdf.value) jump(value) })
 
 function jump(value: unknown) {
-  const number = Number(value)
-  if (pages.value && Number.isInteger(number) && number >= 1 && number <= pages.value) page.value = number
+  const number = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
+  const valid = Number.isInteger(number) && number >= 1 && number <= pages.value
+  if (valid) {
+    page.value = number
+    try { localStorage.setItem(readingPageKey, String(number)) } catch { /* Reading works with storage disabled. */ }
+  }
   pageInput.value = String(page.value)
+  return valid
+}
+
+function restorePage() {
+  if (jump(route.query.page)) return
+  try { jump(localStorage.getItem(readingPageKey)) } catch { /* Start at page one if storage is unavailable. */ }
 }
 
 function togglePanel(panel: 'outline' | 'assistant') {
@@ -258,7 +269,7 @@ onMounted(async () => {
     const opened = await loadTask.promise
     if (closed) return
     pdf.value = opened
-    if (route.query.page) jump(route.query.page)
+    restorePage()
     loading.value = false
     await nextTick()
     if (closed || !scrollArea.value) return
@@ -367,7 +378,7 @@ onUnmounted(() => {
         </section>
         <div v-if="assistantOpen" class="panel-divider assistant-divider" role="separator" tabindex="0" aria-label="调整文档助手宽度" aria-orientation="vertical" :aria-valuenow="assistantWidth"
           @pointerdown="startDrag($event, 'assistant')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'assistant')"></div>
-        <DocumentAssistant v-show="assistantOpen" :id="id" :page="page" :selection="selection" @jump="jumpToEvidence" />
+        <DocumentAssistant v-show="assistantOpen" :id="id" :page="page" :pages="pages" :selection="selection" @jump="jumpToEvidence" />
       </div>
     </div>
   </div>

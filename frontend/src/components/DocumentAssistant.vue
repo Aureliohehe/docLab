@@ -7,7 +7,7 @@ import { api, dateLabel, json, message, ocrNames, streamAnalysis } from '../api'
 import type { AnalysisEvent, AnalysisInput, Conversation, Evidence, IndexStatus, NoteRecord, SavedAnswer, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 
-const props = defineProps<{ id: string; page: number;
+const props = defineProps<{ id: string; page: number; pages: number;
   selection?: { text: string; page: number; action: 'explain' | 'translate' } }>()
 const emit = defineEmits<{ jump: [page: number] }>()
 const store = useWorkspace()
@@ -37,6 +37,7 @@ const historyBusy = ref(false)
 const savedId = ref('')
 const savingNote = ref(false)
 const settings = ref<WorkspaceSettings>()
+const ocrOverLimit = computed(() => settings.value && props.pages > settings.value.ocr_max_pages)
 const selectedAction = ref<typeof props.selection>()
 const targetLanguage = ref<'中文' | 'English'>('中文')
 const titles = { question: 'AI 回答', summary: '文档总结', explain: '选区解释', translate: '选区翻译' }
@@ -238,12 +239,17 @@ onUnmounted(() => {
       <button v-else-if="!processing && index" type="button" class="button" :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST')">
         <RefreshCw :size="14" /> {{ indexed ? '重建索引' : '建立索引' }}
       </button>
-      <button v-if="!processing && settings?.ocr_language" type="button" class="button"
+      <button v-if="!processing && settings?.ocr_language && !ocrOverLimit" type="button" class="button"
         :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST', true)">
         <ScanText :size="14" /> OCR 识别扫描页
       </button>
       <p v-if="settings?.ocr_language" class="muted">
         {{ ocrNames[settings.ocr_language] }} · 最多 {{ settings.ocr_max_pages }} 页<span v-if="index?.method === 'ocr'"> · 已用 OCR 建立索引</span>
+      </p>
+      <p v-if="settings?.ocr_language && ocrOverLimit" class="muted">
+        这份 PDF 有 {{ pages }} 页，超出 OCR 页数限制。请先
+        <RouterLink class="text-link" :to="{ name: 'tools', query: { op: 'split', document: id } }">拆分 PDF</RouterLink>
+        并导入需要识别的产物。
       </p>
     </section>
 

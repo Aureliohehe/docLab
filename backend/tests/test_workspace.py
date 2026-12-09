@@ -7,7 +7,7 @@ from pypdf import PdfReader
 from sqlalchemy import select
 
 from doclab.main import create_app
-from doclab.models import Task, Workspace
+from doclab.models import Task, Workspace, identifier
 from doclab.service import Problem, page_groups
 
 from pdf_fixture import write_pdf
@@ -122,6 +122,7 @@ def test_restart_recovers_tasks_and_retains_documents(tmp_path):
     with TestClient(app) as client:
         client.post("/api/workspace")
         document_id = upload(client, pdf)["id"]
+        artifact_id = task(client, "extract", [document_id], "1")["artifacts"][0]["id"]
         cookies = dict(client.cookies)
         with app.state.service.sessions.begin() as db:
             key = db.scalar(select(Workspace.id))
@@ -130,9 +131,25 @@ def test_restart_recovers_tasks_and_retains_documents(tmp_path):
             db.add(stalled)
             db.flush()
             task_id = stalled.id
+    staging = path / "staging"
+    partial_upload = staging / f"{identifier()}.upload"
+    partial_upload.write_bytes(b"partial upload")
+    task_dir = staging / task_id
+    task_dir.mkdir()
+    (task_dir / "0.pdf").write_bytes(b"partial output")
+    other_file = staging / "keep.txt"
+    other_file.write_text("unrelated file")
+    linked_dir = staging / identifier()
+    linked_dir.symlink_to(path / "originals", target_is_directory=True)
+
     with TestClient(create_app(path), cookies=cookies) as client:
-        assert client.get(f"/api/documents/{document_id}").status_code == 200
+        assert client.get(f"/api/documents/{document_id}/file").content == pdf.read_bytes()
         assert client.get(f"/api/tasks/{task_id}").json()["data"]["status"] == "failed"
+        assert len(artifact_pdf(client, artifact_id).pages) == 1
+        assert not partial_upload.exists()
+        assert not task_dir.exists()
+        assert other_file.read_text() == "unrelated file"
+        assert linked_dir.is_symlink()
 
 
 @pytest.mark.parametrize("value", ["", "0", "4", "3-1", "1,,3", "1-3," * 20 + "1"])
