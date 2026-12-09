@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .dependencies import owned, owner, session
+from .evidence_ranking import rerank_candidates
 from .history import AnswerDraft, context, get_conversation, save_answer
 from .model_client import ModelFailure, answer_tokens
 from .models import Document, DocumentChunk, DocumentIndex, Task
@@ -119,7 +120,8 @@ def select_evidence(doc: Document, payload: SearchInput, db: Session):
                 source["content"] = snippet
                 return [source], 1
         raise Problem(422, "selection_mismatch", "未能在本页索引中验证选区，请尝试更短的连续文字。")
-    chosen = summary_sample(chunks) if payload.mode == "summary" else relevant(chunks, payload.question)
+    chosen = (summary_sample(chunks) if payload.mode == "summary"
+              else rerank_candidates(payload.question, relevant(chunks, payload.question)))
     return evidence(chosen), len(chunks)
 
 

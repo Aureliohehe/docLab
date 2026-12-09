@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
+from benchmark_evidence_ranking import ranking_summary, ranking_variants
 from benchmark_retrieval import evaluate_case, summarize
 from doclab.main import create_app
 from test_assistant import api_root, index_file, local_model
@@ -42,19 +43,29 @@ def test_public_document_benchmark(tmp_path, local_model, monkeypatch):
         for case in cases:
             root, pages = documents[case["document"]]
             row = evaluate_case(client, root, case, pages, destination, calls, monkeypatch, review=review)
-            results.append({"document": case["document"], **row})
+            comparisons = ranking_variants(client, root, case, destination, calls, monkeypatch, review=review)
+            results.append({"document": case["document"], **row, "ranking_comparison": comparisons})
 
     comparison = [row["without_expansion"] for row in results]
+    ranked = ranking_summary(results)
     print(json.dumps({
         "dataset_sha256": sha256(fixture).hexdigest(),
         "without_expansion": summarize(comparison),
         "with_expansion": summarize(results),
+        "ranking": {
+            "details": ranked,
+            **{name: ranking_summary([row["ranking_comparison"][name] for row in results])
+               for name in ("baseline", "proximity")},
+        },
         "by_document": {name: {
             "without_expansion": summarize([row["without_expansion"] for row in results if row["document"] == name]),
             "with_expansion": summarize([row for row in results if row["document"] == name]),
         } for name in documents},
         "cases": results,
     }, ensure_ascii=False, indent=2))
+    assert ranked["recall"][3] == 1
+    assert ranked["blocked_with_all_gold"] == 0
+    assert sum(not row["gold_pages"] and row["model_calls"] > 0 for row in results) <= 4
     recovered = {"epa-05", "fema-03"}
     for row in results:
         if row["id"] in recovered:

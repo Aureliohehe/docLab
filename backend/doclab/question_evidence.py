@@ -114,8 +114,8 @@ class EvidenceStatus(Enum):
     INSUFFICIENT = auto()
 
 
-def assess_question_evidence(question: str, passages: list[str]) -> EvidenceStatus:
-    """Check each recognizable request, leaving open-ended questions to the model."""
+def question_detail_checks(question: str, passages: list[str]) -> list[bool]:
+    """Return the results for recognizable requests within the question."""
     question = unicodedata.normalize("NFKC", question)
     sentences = [sentence for passage in passages for sentence in SENTENCES.split(unicodedata.normalize("NFKC", passage))]
     checks = []
@@ -137,6 +137,12 @@ def assess_question_evidence(question: str, passages: list[str]) -> EvidenceStat
             )
             if asks_for_value:
                 checks.append(any(subject.search(sentence) and value.search(sentence) for sentence in sentences))
+    return checks
+
+
+def assess_question_evidence(question: str, passages: list[str]) -> EvidenceStatus:
+    """Check each recognizable request, leaving open-ended questions to the model."""
+    checks = question_detail_checks(question, passages)
     if all(checks):
         return EvidenceStatus.SUFFICIENT
     return EvidenceStatus.PARTIAL if any(checks) else EvidenceStatus.INSUFFICIENT

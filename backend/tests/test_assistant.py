@@ -213,6 +213,32 @@ def test_alias_retrieval_keeps_page_scope_and_original_citation(workspace, local
         assert calls[0]["sources"] == [{"id": "S1", "content": passage}]
 
 
+def test_reranking_promotes_supporting_detail_without_changing_scope(workspace, local_model):
+    app, pdf = workspace
+    destination, calls = local_model
+    source = Canvas(str(pdf))
+    source.drawString(72, 720, "Backup battery voltage check. The battery voltage label belongs on the front panel.")
+    source.showPage()
+    passage = "The backup battery voltage is 24 V. Replacement batteries must fit in the original bay."
+    source.drawString(72, 720, passage)
+    source.showPage()
+    source.save()
+
+    question = {"question": "What is the backup battery voltage?"}
+    with TestClient(app) as client:
+        root, _ = api_root(client, pdf)
+        assert index_file(client, root)["status"] == "succeeded"
+        scoped = client.post(root + "/evidence", json={**question, "page": 1}).json()["data"]["sources"]
+        assert [item["page_number"] for item in scoped] == [1]
+        ranked = client.post(root + "/evidence", json=question).json()["data"]["sources"]
+        assert [item["page_number"] for item in ranked] == [2, 1]
+
+        stream = client.post(root + "/analysis", json={**question, "consent_destination": destination})
+        assert stream.status_code == 200
+        assert "event: citation" in stream.text and '"page_number": 2' in stream.text
+        assert calls[0]["sources"][0] == {"id": "S1", "content": passage}
+
+
 def test_chunk_boundaries_and_chinese_terms():
     text = "实验123包含中文正文。" * 100
     chunks = list(chunks_for_pages("doc", [{"page_number": 3, "content": text}]))

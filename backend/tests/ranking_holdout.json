@@ -1,0 +1,33 @@
+{
+  "documents": {
+    "en": [
+      "Workshop filter inspection frequency. Check the workshop filter inspection notes.",
+      "Workshop filters should be inspected twice per year. Log the service in the maintenance binder.",
+      "Backup battery voltage check. The battery voltage label belongs on the front panel.",
+      "The backup battery voltage is 24 V. Replacement batteries must fit in the original bay.",
+      "Storage policy for calibration samples. Only approved calibration samples may be placed in storage.",
+      "Calibration samples are kept in Lab Silver until the measurement desk requests them.",
+      "Floor ventilation timetable options. The floor ventilation timetable is discussed by building users.",
+      "Use an intermittent operating schedule for floor ventilation. The controller can be reached from the stairs."
+    ],
+    "zh": [
+      "档案电子副本存储介质检查说明。档案电子副本存储介质须登记。",
+      "请将档案电子副本备份到移动硬盘，再把登记卡交还档案室。",
+      "测温设备的温度检查表。先在设备旁张贴温度标记。",
+      "测温设备的温度设定值为二十摄氏度。操作后将面板锁好。",
+      "排水泵检查周期详见另附保养记录。请安排专人检查排水泵。",
+      "每隔两周检查排水泵。检查时先登记设备编号。"
+    ]
+  },
+  "cases": [
+    {"id": "rank-01", "document": "en", "group": "single_page", "question": "How often should workshop filters be inspected?", "gold": {"2": "Workshop filters should be inspected twice per year."}},
+    {"id": "rank-02", "document": "en", "group": "single_page", "question": "What is the backup battery voltage?", "gold": {"4": "The backup battery voltage is 24 V."}},
+    {"id": "rank-03", "document": "en", "group": "single_page", "question": "Where are calibration samples stored?", "gold": {"6": "Calibration samples are kept in Lab Silver"}},
+    {"id": "rank-04", "document": "en", "group": "single_page", "question": "Which operating timetable is used for floor ventilation?", "gold": {"8": "Use an intermittent operating schedule for floor ventilation."}},
+    {"id": "rank-05", "document": "zh", "group": "single_page", "question": "档案电子副本应该保存在哪些存储介质中？", "gold": {"2": "将档案电子副本备份到移动硬盘"}},
+    {"id": "rank-06", "document": "zh", "group": "single_page", "question": "测温设备的温度是多少？", "gold": {"4": "测温设备的温度设定值为二十摄氏度。"}},
+    {"id": "rank-07", "document": "zh", "group": "single_page", "question": "排水泵多久检查一次？", "gold": {"6": "每隔两周检查排水泵。"}},
+    {"id": "rank-08", "document": "en", "group": "cross_page", "question": "What is the backup battery voltage and where are calibration samples stored?", "gold": {"4": "The backup battery voltage is 24 V.", "6": "Calibration samples are kept in Lab Silver"}},
+    {"id": "rank-09", "document": "zh", "group": "cross_page", "question": "测温设备的温度是多少，排水泵多久检查一次？", "gold": {"4": "测温设备的温度设定值为二十摄氏度。", "6": "每隔两周检查排水泵。"}}
+  ]
+}
