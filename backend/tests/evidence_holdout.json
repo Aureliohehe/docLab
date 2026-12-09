@@ -1,0 +1,38 @@
+{
+  "documents": {
+    "en": [
+      "The test pressure is 4 bar before the valve opens.",
+      "The test pressure was measured in Bay Amber after 5 minutes.",
+      "The container audit was approved on Friday.",
+      "The inspection form was signed by Maya Chen.",
+      "The pump warranty lasts eighteen months from delivery.",
+      "The inspection form is filed beside the pump warranty booklet."
+    ],
+    "zh": [
+      "阀门打开前的试验压力为四巴。",
+      "五分钟后在琥珀车间测定试验压力。",
+      "集装箱审核安排在星期五。",
+      "检验表由林晓签署。",
+      "水泵的保修期限为十八个月。",
+      "检验表与水泵保修手册一同归档。"
+    ]
+  },
+  "cases": [
+    {"id": "hold-en-01", "document": "en", "group": "complete", "question": "What is the test pressure and where was the test pressure measured?", "gold": {"1": "The test pressure is 4 bar before the valve opens.", "2": "The test pressure was measured in Bay Amber after 5 minutes."}},
+    {"id": "hold-en-02", "document": "en", "group": "complete", "page": 3, "question": "On what day was the container audit approved?", "gold": {"3": "The container audit was approved on Friday."}},
+    {"id": "hold-en-03", "document": "en", "group": "complete", "page": 4, "question": "Who signed the inspection form?", "gold": {"4": "The inspection form was signed by Maya Chen."}},
+    {"id": "hold-en-04", "document": "en", "group": "complete", "page": 5, "question": "How long does the pump warranty last?", "gold": {"5": "The pump warranty lasts eighteen months from delivery."}},
+    {"id": "hold-en-05", "document": "en", "group": "partial", "page": 2, "question": "What is the test pressure and where was the test pressure measured?", "gold": {}},
+    {"id": "hold-en-06", "document": "en", "group": "partial", "page": 1, "question": "What is the test pressure and where was the test pressure measured?", "gold": {}},
+    {"id": "hold-en-07", "document": "en", "group": "wrong_detail", "page": 6, "question": "Who signed the inspection form?", "gold": {}},
+    {"id": "hold-en-08", "document": "en", "group": "wrong_detail", "page": 6, "question": "How long does the pump warranty last?", "gold": {}},
+    {"id": "hold-zh-01", "document": "zh", "group": "complete", "question": "试验压力是多少，在哪里测定？", "gold": {"1": "阀门打开前的试验压力为四巴。", "2": "五分钟后在琥珀车间测定试验压力。"}},
+    {"id": "hold-zh-02", "document": "zh", "group": "complete", "page": 3, "question": "集装箱审核安排在星期几？", "gold": {"3": "集装箱审核安排在星期五。"}},
+    {"id": "hold-zh-03", "document": "zh", "group": "complete", "page": 4, "question": "谁签署了检验表？", "gold": {"4": "检验表由林晓签署。"}},
+    {"id": "hold-zh-04", "document": "zh", "group": "complete", "page": 5, "question": "水泵的保修期限多长？", "gold": {"5": "水泵的保修期限为十八个月。"}},
+    {"id": "hold-zh-05", "document": "zh", "group": "partial", "page": 2, "question": "试验压力是多少，在哪里测定？", "gold": {}},
+    {"id": "hold-zh-06", "document": "zh", "group": "partial", "page": 1, "question": "试验压力是多少，在哪里测定？", "gold": {}},
+    {"id": "hold-zh-07", "document": "zh", "group": "wrong_detail", "page": 6, "question": "谁签署了检验表？", "gold": {}},
+    {"id": "hold-zh-08", "document": "zh", "group": "wrong_detail", "page": 6, "question": "水泵的保修期限多长？", "gold": {}}
+  ]
+}

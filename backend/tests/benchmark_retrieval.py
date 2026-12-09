@@ -5,11 +5,13 @@ from hashlib import sha256
 from pathlib import Path
 from statistics import mean
 
+import pytest
 from fastapi.testclient import TestClient
 from reportlab.pdfbase.cidfonts import UnicodeCIDFont
 from reportlab.pdfbase.pdfmetrics import registerFont
 from reportlab.pdfgen.canvas import Canvas
 
+from doclab import assistant
 from doclab.main import create_app
 from test_assistant import api_root, index_file, local_model
 
@@ -34,7 +36,16 @@ def index_pdf(client, path, pages, font):
     return root
 
 
-def evaluate_case(client, root, case, document, destination, calls):
+def model_attempt(client, root, query, destination, calls, case_id):
+    call_count = len(calls)
+    response = client.post(root + "/analysis", json={**query, "consent_destination": destination})
+    events = [line.removeprefix("event: ") for line in response.raise_for_status().text.splitlines()
+              if line.startswith("event: ")]
+    assert events and events[-1] == "done", (case_id, response.text)
+    return len(calls) - call_count
+
+
+def evaluate_case(client, root, case, document, destination, calls, monkeypatch):
     scope = case.get("page")
     gold = {int(page): text for page, text in case["gold"].items()}
     for page, text in gold.items():
@@ -52,11 +63,10 @@ def evaluate_case(client, root, case, document, destination, calls):
         passage = gold.get(page)
         hits.append(page if passage and passage in item["content"] else None)
 
-    call_count = len(calls)
-    response = client.post(root + "/analysis", json={**query, "consent_destination": destination})
-    events = [line.removeprefix("event: ") for line in response.raise_for_status().text.splitlines()
-              if line.startswith("event: ")]
-    assert events and events[-1] == "done", (case["id"], response.text)
+    with monkeypatch.context() as patch:
+        patch.setattr(assistant, "question_has_evidence", lambda question, passages: True)
+        baseline_calls = model_attempt(client, root, query, destination, calls, case["id"])
+    model_calls = model_attempt(client, root, query, destination, calls, case["id"])
     recall = None
     if gold:
         recall = {k: len({page for page in hits[:k] if page is not None}) / len(gold) for k in K_VALUES}
@@ -65,7 +75,7 @@ def evaluate_case(client, root, case, document, destination, calls):
         "scope": scope, "gold_pages": list(gold), "retrieved_pages": pages,
         "first_hit_rank": next((rank for rank, hit in enumerate(hits, 1) if hit is not None), None),
         "recall": recall,
-        "model_calls": len(calls) - call_count,
+        "baseline_model_calls": baseline_calls, "model_calls": model_calls,
     }
 
 
@@ -76,14 +86,21 @@ def summarize(results):
     if answerable:
         summary["recall"] = {k: mean(row["recall"][k] for row in answerable) for k in K_VALUES}
         summary["mrr"] = mean(1 / row["first_hit_rank"] if row["first_hit_rank"] else 0 for row in answerable)
+        retrieved = [row for row in answerable if row["recall"][max(K_VALUES)] == 1]
+        summary["answerable_with_all_gold"] = len(retrieved)
+        summary["blocked_with_all_gold"] = sum(row["baseline_model_calls"] > row["model_calls"] for row in retrieved)
     if unanswerable:
         summary["false_retrieval_rate"] = mean(bool(row["retrieved_pages"]) for row in unanswerable)
+        summary["baseline_false_model_call_rate"] = mean(row["baseline_model_calls"] > 0 for row in unanswerable)
         summary["false_model_call_rate"] = mean(row["model_calls"] > 0 for row in unanswerable)
     return summary
 
 
-def test_single_document_retrieval_benchmark(tmp_path, local_model):
-    fixture = Path(__file__).with_name("retrieval_cases.json").read_bytes()
+@pytest.mark.parametrize(("fixture_name", "minimum_complete"), [
+    ("retrieval_cases.json", 12), ("evidence_holdout.json", 8),
+])
+def test_single_document_retrieval_benchmark(tmp_path, local_model, monkeypatch, fixture_name, minimum_complete):
+    fixture = Path(__file__).with_name(fixture_name).read_bytes()
     dataset = json.loads(fixture)
     documents, cases = dataset["documents"], dataset["cases"]
     assert cases and len({case["id"] for case in cases}) == len(cases)
@@ -96,10 +113,11 @@ def test_single_document_retrieval_benchmark(tmp_path, local_model):
         results = []
         for case in cases:
             document = case["document"]
-            results.append(evaluate_case(client, roots[document], case, documents[document], destination, calls))
+            results.append(evaluate_case(client, roots[document], case, documents[document], destination, calls, monkeypatch))
 
     groups = sorted({row["group"] for row in results})
     report = {
+        "dataset": fixture_name,
         "dataset_sha256": sha256(fixture).hexdigest(),
         "answerable": summarize([row for row in results if row["gold_pages"]]),
         "unanswerable": summarize([row for row in results if not row["gold_pages"]]),
@@ -107,3 +125,6 @@ def test_single_document_retrieval_benchmark(tmp_path, local_model):
         "cases": results,
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    assert report["answerable"]["answerable_with_all_gold"] >= minimum_complete
+    assert report["answerable"]["blocked_with_all_gold"] == 0
+    assert report["unanswerable"]["false_model_call_rate"] == 0

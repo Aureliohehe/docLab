@@ -134,6 +134,25 @@ def test_stream_consent_citations_summaries_and_disconnect(workspace, local_mode
         assert "event: error" in failure.text and "event: done" not in failure.text
 
 
+def test_insufficient_evidence_keeps_local_matches(workspace, local_model):
+    app, pdf = workspace
+    destination, calls = local_model
+    with TestClient(app) as client:
+        root, _ = api_root(client, pdf)
+        assert index_file(client, root)["status"] == "succeeded"
+        query = {"question": "What is the voltage in Reference notes?", "page": 2}
+        sources = client.post(root + "/evidence", json=query).json()["data"]["sources"]
+        assert [source["page_number"] for source in sources] == [2]
+
+        stream = client.post(root + "/analysis", json={**query, "consent_destination": destination})
+        assert stream.status_code == 200
+        assert '"sent_chunks": 0, "total_chunks": 1' in stream.text
+        assert "event: empty" in stream.text and "不足以回答" in stream.text
+        assert "event: done" in stream.text and "event: delta" not in stream.text
+        assert not calls
+        assert client.get(root + "/conversations").json()["data"] == []
+
+
 def test_chunk_boundaries_and_chinese_terms():
     text = "实验123包含中文正文。" * 100
     chunks = list(chunks_for_pages("doc", [{"page_number": 3, "content": text}]))

@@ -133,6 +133,12 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
     await assistant.getByRole('button', { name: '查看引用 S1，第 2 页' }).scrollIntoViewIfNeeded()
     await capture(page, 'core-feature')
   }
+  await assistant.getByRole('textbox', { name: '问题或关键词' }).fill('What is the voltage in Reference notes?')
+  await assistant.getByRole('button', { name: '向 AI 提问' }).click()
+  await expect(assistant.getByText(/片段不足以回答这个问题，未调用模型/)).toBeVisible()
+  await expect(assistant.getByRole('button', { name: '保存为笔记' })).toHaveCount(0)
+  await assistant.getByRole('button', { name: '查找原文' }).click()
+  await expect(assistant.getByRole('button', { name: '第 2 页', exact: true })).toBeVisible()
   await assistant.getByRole('combobox', { name: '检索范围' }).selectOption('all')
   await assistant.getByRole('button', { name: '总结', exact: true }).click()
   await expect(assistant.getByRole('heading', { name: '文档总结' })).toBeVisible()

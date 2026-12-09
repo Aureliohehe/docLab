@@ -14,6 +14,7 @@ from .dependencies import owned, owner, session
 from .history import AnswerDraft, context, get_conversation, save_answer
 from .model_client import ModelFailure, answer_tokens
 from .models import Document, DocumentChunk, DocumentIndex, Task
+from .question_evidence import question_has_evidence
 from .retrieval import evidence, relevant, summary_sample
 from .service import ACTIVE_TASKS, Problem, check_queue
 from .settings import OCR_MAX_PAGES, preferences
@@ -182,9 +183,14 @@ def analysis(document_id: str, payload: AnalysisInput, request: Request,
     slots = request.app.state.model_slots
 
     async def stream():
-        yield sse("coverage", {"sent_chunks": len(sources), "total_chunks": total})
-        if not sources:
-            yield sse("empty", {"message": "所选范围内没有找到可用证据，未调用模型。"})
+        insufficient = bool(sources) and payload.mode == "question" and not question_has_evidence(
+            payload.question, [source["content"] for source in sources]
+        )
+        yield sse("coverage", {"sent_chunks": 0 if insufficient else len(sources), "total_chunks": total})
+        if not sources or insufficient:
+            message = ("检索到的片段不足以回答这个问题，未调用模型。可点击「查找原文」核对片段。"
+                       if insufficient else "所选范围内没有找到可用证据，未调用模型。")
+            yield sse("empty", {"message": message})
             yield sse("done", {})
             return
         if slots.locked():
