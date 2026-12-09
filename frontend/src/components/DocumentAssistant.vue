@@ -24,6 +24,7 @@ const consent = ref(false)
 const questionControl = ref<HTMLTextAreaElement>()
 const consentControl = ref<HTMLInputElement>()
 const indexControl = ref<HTMLButtonElement>()
+const ocrControl = ref<HTMLButtonElement>()
 const activity = ref<'search' | 'analysis' | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -53,8 +54,13 @@ function citationClick(event: MouseEvent) {
   if (item && typeof item !== 'string') emit('jump', item.page_number)
 }
 
+watch([() => props.focusMode, indexControl, ocrControl], ([mode, indexButton, ocrButton]) => {
+  const control = mode === 'ocr' ? ocrButton : mode === 'index' ? indexButton : undefined
+  if (control?.getClientRects().length) control.focus({ preventScroll: true })
+}, { flush: 'post' })
+
 watch([() => props.focusMode, () => index.value?.chunk_count, () => config.value?.destination], async ([mode]) => {
-  if (!mode || !index.value || !config.value || (mode === 'translate' && indexed.value)) return
+  if (!mode || !index.value || !config.value || mode === 'ocr' || mode === 'index' || (mode === 'translate' && indexed.value)) return
   await nextTick()
   const control = indexed.value ? mode === 'summary' && consentControl.value ? consentControl.value : questionControl.value : indexControl.value
   if (control?.getClientRects().length) control.focus({ preventScroll: true })
@@ -258,7 +264,7 @@ onUnmounted(() => {
       <button v-else-if="!processing && index" ref="indexControl" type="button" class="button" :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST')">
         <RefreshCw :size="14" /> {{ indexed ? '重建索引' : '建立索引' }}
       </button>
-      <button v-if="!processing && settings?.ocr_language && !ocrOverLimit" type="button" class="button"
+      <button v-if="!processing && settings?.ocr_language && !ocrOverLimit" ref="ocrControl" type="button" class="button"
         :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST', true)">
         <ScanText :size="14" /> OCR 识别扫描页
       </button>

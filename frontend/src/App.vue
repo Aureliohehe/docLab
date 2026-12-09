@@ -68,7 +68,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
   <NConfigProvider :theme="dark ? darkTheme : null" :locale="zhCN" :theme-overrides="{ common: { primaryColor: '#16725b' } }">
     <NMessageProvider>
       <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-      <div class="shell" :class="{ 'reading-shell': route.name === 'reader' }">
+      <div class="shell" :class="{ 'reading-shell': route.name === 'reader', 'home-shell': route.name === 'home' }">
         <aside class="workspace-sidebar">
           <RouterLink class="brand" to="/" title="DocLab 首页">
             <span class="brand-mark"><BookOpen :size="21" /></span>
@@ -93,7 +93,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
             <span class="mobile-location">{{ current }}</span>
             <div class="top-actions">
               <button class="search-trigger" aria-label="搜索文档 ⌘ / Ctrl K" aria-keyshortcuts="Control+K Meta+K" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
-              <button class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
+              <button v-if="route.name !== 'home' || !ready" class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
             </div>
           </header>
           <main id="main-content" ref="mainContent" tabindex="-1" :class="['main-content', { 'reader-content': route.name === 'reader' }]">
