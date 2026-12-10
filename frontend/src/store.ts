@@ -40,6 +40,12 @@ export const useWorkspace = defineStore('workspace', () => {
     documents.value = documents.value.map((doc) => doc.id === id ? { ...doc, ...result } : doc)
   }
 
+  function rememberDocument(document: DocumentRecord) {
+    if (documents.value.some(({ id }) => id === document.id)) return
+    documentVersion++
+    documents.value.unshift(document)
+  }
+
   async function removeDocument(id: string) {
     await api(`/documents/${id}`, { method: 'DELETE' })
     documentVersion++
@@ -50,5 +56,5 @@ export const useWorkspace = defineStore('workspace', () => {
     tasks.value = await api<ProcessingTask[]>('/tasks')
   }
 
-  return { documents, folders, tasks, initialize, refreshLibrary, refreshDocuments, updateDocument, removeDocument, refreshTasks }
+  return { documents, folders, tasks, initialize, refreshLibrary, refreshDocuments, rememberDocument, updateDocument, removeDocument, refreshTasks }
 })

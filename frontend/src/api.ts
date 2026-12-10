@@ -79,7 +79,7 @@ export function uploadDocument(file: File, onProgress: (percent: number) => void
 
 export const message = (error: unknown) => error instanceof Error ? error.message : '出现错误，请重试。'
 export const fileUrl = (id: string, download = false) => `/api/documents/${id}/file${download ? '?download=true' : ''}`
-export const artifactUrl = (id: string) => `/api/artifacts/${id}/file`
+export const artifactUrl = (id: string, download = true) => `/api/artifacts/${id}/file${download ? '' : '?download=false'}`
 export const dateLabel = (date: string) => new Intl.DateTimeFormat('zh-CN', {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
 }).format(new Date(date))

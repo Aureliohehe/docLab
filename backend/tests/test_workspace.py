@@ -29,9 +29,9 @@ def upload(client, pdf, name="research.pdf"):
     return response.json()["data"]
 
 
-def task(client, operation, documents, ranges="", angle=90):
+def task(client, operation, documents, ranges="", angle=90, **options):
     response = client.post("/api/tasks", json={"operation": operation, "documents": documents,
-                                               "ranges": ranges, "angle": angle})
+                                               "ranges": ranges, "angle": angle, **options})
     assert response.status_code == 202, response.text
     identifier = response.json()["data"]["id"]
     deadline = monotonic() + 10
@@ -105,6 +105,7 @@ def test_isolation_and_validation(setup):
     assert other.get(document + "/file").status_code == 404
     assert other.delete(document).status_code == 404
     assert other.get(f"/api/artifacts/{result['artifacts'][0]['id']}/file").status_code == 404
+    assert other.post(f"/api/artifacts/{result['artifacts'][0]['id']}/document").status_code == 404
     assert other.post("/api/tasks", json={"operation": "extract", "documents": [document_id], "ranges": "1"}).status_code == 404
     assert client.post("/api/folders", json={"name": "Bad origin"},
                        headers={"Origin": "https://other.test"}).status_code == 403
@@ -112,6 +113,33 @@ def test_isolation_and_validation(setup):
     assert fake.status_code == 422
     oversized = client.post("/api/documents", headers={"Content-Length": str(41 * 1024 ** 2)})
     assert oversized.status_code == 413
+
+
+def test_named_output_can_be_reused_without_duplicate_import(setup):
+    client, pdf, _ = setup
+    original = upload(client, pdf)
+    second = upload(client, pdf, "second.pdf")
+    merged = task(client, "merge", [original["id"], second["id"]], output_name="整理稿.pdf")
+    artifact = merged["artifacts"][0]
+    assert artifact["name"] == "整理稿.pdf"
+    import_url = f"/api/artifacts/{artifact['id']}/document"
+    inline = client.get(f"/api/artifacts/{artifact['id']}/file?download=false")
+    assert inline.headers["content-disposition"].startswith("inline")
+    imported = client.post(import_url)
+    assert imported.status_code == 201
+    document = imported.json()["data"]
+    assert (document["name"], document["pages"]) == ("整理稿.pdf", 6)
+    assert client.post(import_url).json()["data"]["id"] == document["id"]
+    assert len(client.get("/api/documents").json()["data"]) == 3
+    extracted = task(client, "extract", [document["id"]], page_numbers=[3, 1])
+    result = artifact_pdf(client, extracted["artifacts"][0]["id"])
+    assert ["Final conclusion" in page.extract_text() for page in result.pages] == [True, False]
+    assert client.get(f"/api/documents/{original['id']}/file").content == pdf.read_bytes()
+
+    invalid = client.post("/api/tasks", json={"operation": "extract", "documents": [document["id"]],
+                                              "ranges": "1", "page_numbers": [2]})
+    assert invalid.status_code == 422
+    assert invalid.json()["error"]["code"] == "invalid_pages"
 
 
 def test_restart_recovers_tasks_and_retains_documents(tmp_path):

@@ -139,7 +139,7 @@ class WorkspaceService:
                 if operation == "split":
                     outputs = [f"split-{pos + 1}.pdf" for pos in range(len(parameters["groups"]))]
                 else:
-                    outputs = [] if operation == "index" else [f"{operation}.pdf"]
+                    outputs = [] if operation == "index" else [parameters.get("output_name", f"{operation}.pdf")]
             with ExitStack() as cleanup, self.sessions() as db:
                 with db.begin():
                     for position, name in enumerate(outputs):

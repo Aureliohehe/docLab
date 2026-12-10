@@ -58,31 +58,40 @@ def documents(q: str = "", folder: str = "", tag: str = "", favorite: bool = Fal
 @router.post("/documents", status_code=201)
 def upload(request: Request, file: UploadFile = File(), key: str = Depends(owner),
            db: Session = Depends(session)):
-    service = request.app.state.service
     name = pdf_name(file.filename or "")
     if file.content_type not in ("application/pdf", "application/octet-stream"):
         raise Problem(415, "invalid_type", "请选择 PDF 文件。")
-    document_id = identifier()
-    staged = service.staging / f"{document_id}.upload"
+    return {"data": view(store_pdf(request.app.state.service, db, key, name, file.file))}
+
+
+def store_pdf(service, db, key, name, source, document_id=None):
+    document_id = document_id or identifier()
+    staged = service.staging / f"{identifier()}.upload"
     target = service.originals / document_id
     size = 0
     try:
         with staged.open("xb") as stream:
-            while block := file.file.read(1024 * 1024):
+            while block := source.read(1024 * 1024):
                 size += len(block)
                 if size > MAX_BYTES:
                     raise Problem(413, "file_too_large", "单份 PDF 限制为 40 MB。")
                 stream.write(block)
         pages = service.pdf({"operation": "inspect", "sources": [str(staged)]})
-        document = Document(id=document_id, workspace_id=key, name=name, size=size, pages=pages)
-        staged.replace(target)
-        try:
-            db.add(document)
-            db.commit()
-        except Exception:
-            target.unlink(missing_ok=True)
-            raise
-        return {"data": view(document)}
+        with service.write_lock:
+            existing = db.get(Document, document_id)
+            if existing and existing.workspace_id == key:
+                return existing
+            if existing:
+                raise Problem(409, "document_conflict", "无法为 PDF 分配文档编号，请重试。")
+            document = Document(id=document_id, workspace_id=key, name=name, size=size, pages=pages)
+            staged.replace(target)
+            try:
+                db.add(document)
+                db.commit()
+            except Exception:
+                target.unlink(missing_ok=True)
+                raise
+            return document
     finally:
         staged.unlink(missing_ok=True)
 

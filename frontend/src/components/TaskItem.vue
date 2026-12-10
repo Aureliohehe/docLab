@@ -12,6 +12,11 @@ const store = useWorkspace()
 const tool = computed(() => taskTool(props.task.operation))
 const ids = computed(() => props.task.source_ids ?? (props.task.document_id ? [props.task.document_id] : []))
 const sources = computed(() => ids.value.flatMap((id) => store.documents.find((doc) => doc.id === id) ?? []))
+const resultWorkspace = computed(() => {
+  const { operation, status, id } = props.task
+  if (status !== 'succeeded' || operation === 'ocr' || operation === 'index') return undefined
+  return { name: 'tools', query: { op: operation, task: id, document: sources.value.map((item) => item.id) } }
+})
 const recovery = computed(() => {
   const doc = sources.value[0]
   if (!doc) return undefined
@@ -42,6 +47,7 @@ const recovery = computed(() => {
         <Download :size="15" /><span>{{ item.name }}</span><small v-if="!compact">{{ sizeLabel(item.size) }}</small>
       </a>
       <RouterLink v-if="compact && task.artifacts.length > 1" :to="{ name: 'tasks', query: { selected: task.id } }" :aria-label="`全部 ${task.artifacts.length} 个产物`">+{{ task.artifacts.length - 1 }}</RouterLink>
+      <RouterLink v-if="!compact && resultWorkspace" :to="resultWorkspace" class="text-link">查看处理结果 <ArrowUpRight :size="14" /></RouterLink>
     </div>
     <div v-if="task.error || task.status === 'failed' && recovery" class="task-failure">
       <p v-if="task.error">{{ task.error }}</p>
