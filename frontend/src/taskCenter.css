@@ -13,8 +13,9 @@
 .task-bell-empty { margin-block: 10px; font-size: 13px; }
 
 .task-status { gap: 4px; width: max-content; min-height: 23px; padding: 2px 6px; border-radius: 5px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 500; }
-.task-status.succeeded { background: var(--selected); color: var(--focus); }
-.task-status.running { background: var(--hover); color: var(--focus); }
+.task-status.succeeded { background: var(--mint); color: var(--success); }
+.task-status.running { background: var(--info-bg); color: var(--info); }
+.task-status.queued { background: var(--warning-bg); color: var(--warning); }
 .task-status.running svg { animation: task-spin 1.1s linear infinite; }
 .task-status.failed { background: var(--danger-bg); color: var(--danger); }
 @keyframes task-spin { to { transform: rotate(360deg); } }
@@ -24,12 +25,12 @@
 .task-toast p { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .task-toast-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 
-.task-center { max-width: 960px; margin-inline: 0; }
 .task-center-heading { margin-bottom: 16px; }
-.task-center-heading h1 { font-size: 28px; }
-.task-center-toolbar { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.task-center-toolbar { display: flex; gap: var(--space-8); align-items: center; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .task-search { flex: 1 1 170px; max-width: 285px; min-width: 120px; }
 .task-center-toolbar select { width: min(124px, 45%); font-size: 13px; }
+.task-center-toolbar .task-type-filter { width: min(168px, 45%); }
+.task-refresh { margin-inline-start: auto; }
 .task-center-error { margin-top: 10px; }
 .task-center-group { margin-top: 18px; }
 .task-group-heading { display: flex; align-items: baseline; gap: 7px; margin: 0 0 8px; }
@@ -45,7 +46,7 @@
 .task-center-table tbody tr:is(:hover, :focus-within) { background: var(--hover); }
 .task-center-table tbody tr.task-row-selected { background: var(--selected); box-shadow: inset 2px 0 var(--focus); }
 .task-center-table tbody th { font-weight: 550; font-size: 13px; }
-.task-col-type { width: 165px; }
+.task-col-type { width: 192px; }
 .task-col-status { width: 144px; }
 .task-col-time { width: 122px; }
 .task-col-actions { width: 107px; }

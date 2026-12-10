@@ -62,6 +62,13 @@ const resultMode = ref<AssistantMode>('question')
 const showResult = computed(() => Boolean(resultTitle.value) && resultMode.value === mode.value)
 const showConsent = computed(() => mode.value !== 'search' && Boolean(config.value?.destination) && indexed.value)
 const approvedDestination = ref('')
+const failedRequest = ref<{ input: AnalysisInput; local: boolean; destination?: string | null; revision?: string }>()
+const canRetry = computed(() => {
+  const request = failedRequest.value
+  if (!request || activity.value || !indexed.value) return false
+  return request.local || Boolean(consent.value && request.destination === approvedDestination.value &&
+    request.destination === config.value?.destination && request.revision === config.value?.revision)
+})
 const titles = { question: 'AI 回答', summary: '文档总结', explain: '选区解释', translate: '选区翻译' }
 const answerHtml = computed(() => renderAnswer(output.value))
 
@@ -129,6 +136,7 @@ function replay(answer: SavedAnswer) {
   resultQuestion.value = answer.question
   notice.value = ''
   error.value = ''
+  failedRequest.value = undefined
 }
 
 async function loadConversation(id: string, display = true) {
@@ -148,6 +156,7 @@ function newConversation() {
   savedId.value = ''
   turns.value = []
   resultTitle.value = ''
+  failedRequest.value = undefined
   question.value = ''
 }
 
@@ -249,6 +258,19 @@ async function execute(mode: AnalysisInput['mode'], local = false) {
     page: selection?.page ?? (scope.value === 'page' ? props.page : null),
     conversation_id: conversation.value || undefined,
     selected_text: mode === 'explain' || mode === 'translate' ? selection?.text : undefined, target_language: targetLanguage.value }
+  await send(input, local)
+}
+
+function retryResult() {
+  const request = failedRequest.value
+  if (request && canRetry.value) void send(request.input, request.local)
+}
+
+async function send(input: AnalysisInput, local: boolean) {
+  const destination = config.value?.destination
+  const revision = config.value?.revision
+  failedRequest.value = undefined
+  const { mode } = input
   resultScope.value = input.page ? `第 ${input.page} 页` : '整份文档'
   resultTitle.value = local ? '原文检索结果' : titles[mode]
   resultMode.value = local ? 'search' : mode === 'summary' ? 'summary' : 'question'
@@ -270,7 +292,7 @@ async function execute(mode: AnalysisInput['mode'], local = false) {
       sources.value = result.sources
       if (!result.sources.length) notice.value = '没有找到匹配片段。试试文档中的专有名词，或切换到整份文档。'
     } else if (destination) {
-      await streamAnalysis(props.id, input, destination, controller.signal, append, config.value?.revision)
+      await streamAnalysis(props.id, input, destination, controller.signal, append, revision)
     }
   } catch (cause) {
     if (!closed) {
@@ -280,6 +302,8 @@ async function execute(mode: AnalysisInput['mode'], local = false) {
         if (cause instanceof ApiError && cause.code === 'model_destination_changed') {
           consent.value = false
           void loadConfig()
+        } else if (!savedId.value) {
+          failedRequest.value = { input, local, destination, revision }
         }
         if (output.value.length) notice.value = '以下为未完成的回答。'
       }
@@ -319,7 +343,7 @@ onUnmounted(() => {
     </header>
 
     <div class="assistant-modes" role="group" aria-label="助手模式">
-      <button v-for="tab in tabs" :key="tab.id" type="button" :aria-pressed="mode === tab.id" :disabled="Boolean(activity)"
+      <button v-for="tab in tabs" :key="tab.id" type="button" :aria-pressed="mode === tab.id" :disabled="Boolean(activity)" :title="tab.label"
         @click="mode = tab.id"><component :is="tab.icon" :size="15" />{{ tab.label }}</button>
     </div>
 
@@ -380,14 +404,23 @@ onUnmounted(() => {
         </template>
       </section>
     <section v-if="showResult" ref="results" class="assistant-result" aria-label="文档助手结果">
-      <div class="section-head"><h3>{{ resultTitle }}</h3><span class="status">{{ resultScope }}</span></div>
+      <div class="section-head">
+        <h3>{{ resultTitle }}</h3>
+        <div class="assistant-result-actions">
+          <span class="status">{{ resultScope }}</span>
+          <button v-if="savedId" type="button" class="button" :disabled="savingNote || Boolean(activity)" @click="saveNote">
+            <NotebookPen :size="15" /> {{ savingNote ? '正在保存…' : '保存为笔记' }}
+          </button>
+        </div>
+      </div>
       <p v-if="resultQuestion && resultTitle === 'AI 回答'" class="assistant-user-message">{{ resultQuestion }}</p>
-      <button v-if="savedId" type="button" class="button" :disabled="savingNote || Boolean(activity)" @click="saveNote"><NotebookPen :size="15" /> 保存为笔记</button>
       <div v-if="activity" class="assistant-progress">
         <span role="status">{{ activity === 'search' ? '正在查找原文…' : output.length ? '正在生成…' : '正在连接模型…' }}</span>
         <button class="button" type="button" @click="stop"><Square :size="13" /> 停止</button>
       </div>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="error" class="error" role="alert">
+        {{ error }} <button v-if="canRetry" type="button" class="text-link" @click="retryResult">重试本次请求</button>
+      </p>
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>
       <div v-if="output.length" class="assistant-answer markdown-body" v-html="answerHtml" @click="citationClick"></div>
       <p v-if="coverage && coverage.sent_chunks < coverage.total_chunks && resultMode === 'summary'" class="muted">

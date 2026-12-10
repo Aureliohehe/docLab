@@ -32,7 +32,7 @@ const recovery = computed(() => {
   <article :id="`task-${task.id}`" class="task-entry">
     <div class="task-entry-main">
       <component :is="tool.icon" :size="16" aria-hidden="true" />
-      <h3 v-if="compact"><RouterLink :to="{ name: 'tasks', query: { selected: task.id } }">{{ tool.name }}</RouterLink></h3>
+      <h3 v-if="compact" :title="tool.name"><RouterLink :to="{ name: 'tasks', query: { selected: task.id } }">{{ tool.name }}</RouterLink></h3>
       <h3 v-else>{{ tool.name }}</h3>
     </div>
     <div class="task-sources">

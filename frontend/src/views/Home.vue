@@ -9,6 +9,7 @@ import { useWorkspace } from '../store'
 import { pageOperations, tools } from '../tools'
 import { readingPosition } from '../reading'
 import DocumentCover from '../components/DocumentCover.vue'
+import DocumentIndexStatus from '../components/DocumentIndexStatus.vue'
 import TaskItem from '../components/TaskItem.vue'
 
 const store = useWorkspace()
@@ -56,14 +57,6 @@ watch(indexTasks, async (_, __, onCleanup) => {
   }))
   if (!controller.signal.aborted) indexes.value = Object.fromEntries(entries)
 }, { immediate: true })
-
-function indexLabel(index?: IndexStatus) {
-  if (!index) return ''
-  if (index.status === 'running' || index.status === 'queued') return '索引处理中'
-  if (index.status === 'failed') return '索引失败'
-  if (index.chunk_count) return index.method === 'ocr' ? 'OCR 已索引' : '已建立索引'
-  return index.status === 'succeeded' ? '未发现可检索文本' : '未建立索引'
-}
 
 function openDocumentPicker(action: typeof mode.value) {
   mode.value = action
@@ -119,7 +112,7 @@ function dismissMenu(event: KeyboardEvent) {
           <h2 id="home-import-title">导入文档</h2>
           <p>可将 PDF 拖到这里。单份最多 40 MB、500 页。</p>
         </div>
-        <button type="button" class="button primary import-button" @click="upload()">上传 PDF <ArrowRight :size="16" /></button>
+        <button type="button" class="button primary import-button" @click="upload()">从本地选择 PDF <ArrowRight :size="16" /></button>
       </section>
 
       <section class="smart-panel" aria-labelledby="smart-title">
@@ -159,7 +152,7 @@ function dismissMenu(event: KeyboardEvent) {
                   <span class="recent-date-prefix">{{ doc.opened ? '最近打开 ' : '导入于 ' }}</span>{{ dateLabel(doc.date) }}
                 </time>
               </p>
-              <span v-if="indexes[doc.id]" class="recent-index" :class="{ 'index-ready': indexes[doc.id]?.status === 'succeeded' && indexes[doc.id]?.chunk_count, 'index-failed': indexes[doc.id]?.status === 'failed' }">{{ indexLabel(indexes[doc.id]) }}</span>
+              <DocumentIndexStatus :index="indexes[doc.id]" />
             </div>
           </div>
           <div class="recent-document-actions">
@@ -168,6 +161,7 @@ function dismissMenu(event: KeyboardEvent) {
                 继续阅读 <ArrowUpRight :size="13" />
               </RouterLink>
               <small :id="`recent-page-${doc.id}`">第 {{ doc.page }} / {{ doc.pages }} 页</small>
+              <progress class="reading-progress" :value="doc.page" :max="doc.pages" aria-hidden="true" />
             </div>
             <details class="file-actions" @focusout="closeMenu" @keydown.esc.stop="dismissMenu">
               <summary class="icon-btn" :title="'操作 ' + doc.name" :aria-label="'操作 ' + doc.name"><Ellipsis :size="18" /></summary>

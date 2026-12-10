@@ -59,19 +59,19 @@ function refresh() {
   <div class="page task-center">
     <div class="page-head task-center-heading">
       <div><h1>任务记录</h1><p>查看 PDF 处理、文档索引与 OCR 的进度和结果。</p></div>
-      <button type="button" class="button" :disabled="store.tasksLoading" @click="refresh"><RefreshCw :size="15" /> 刷新</button>
     </div>
     <div class="task-center-toolbar" aria-label="任务筛选">
       <label class="input-icon task-search"><Search :size="16" />
         <input v-model="search" type="search" placeholder="搜索任务、文档或产物" aria-label="搜索任务、文档或产物" />
       </label>
-      <select v-model="type" aria-label="筛选任务类型">
+      <select v-model="type" class="task-type-filter" aria-label="筛选任务类型">
         <option value="">所有类型</option><option v-for="item in types" :key="item" :value="item">{{ taskTool(item).name }}</option>
       </select>
       <select v-model="filter" aria-label="筛选任务状态">
         <option value="">所有状态</option><option v-for="(label, status) in taskStatusNames" :key="status" :value="status">{{ label }}</option>
       </select>
       <button v-if="filtering" type="button" class="icon-btn" aria-label="清除任务筛选" title="清除筛选" @click="clearFilters"><X :size="16" /></button>
+      <button type="button" class="button task-refresh" :disabled="store.tasksLoading" @click="refresh"><RefreshCw :size="15" /> 刷新</button>
     </div>
     <p v-if="store.tasksError" class="error task-center-error" role="alert">{{ store.tasksError }} <button type="button" class="text-link" @click="refresh">重试</button></p>
 

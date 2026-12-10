@@ -430,6 +430,7 @@ function insertImage(event: Event) {
               @pointerdown.prevent @click="writer?.insert(format.prefix, format.suffix, format.sample)">
               <component :is="format.icon" v-if="format.icon" :size="16" /><span v-else>∑</span>
             </button>
+            <span class="notes-tool-divider" aria-hidden="true"></span>
             <button type="button" class="icon-btn" aria-label="插入图片" title="插入图片" @click="imageInput?.click()"><Image :size="16" /></button>
             <input ref="imageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden @change="insertImage" />
           </div>

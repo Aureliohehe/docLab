@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, ChevronRight } from 'lucide-vue-next'
 import { api, json, message, ocrNames, sizeLabel } from '../api'
@@ -40,6 +40,10 @@ const receipt = ref('')
 const savingModel = ref(false)
 const modelSaveError = ref('')
 const confirmClear = ref(false)
+const editingModel = ref(false)
+const modelDisabled = ref(false)
+const baseField = ref<HTMLInputElement>()
+const editModelTrigger = ref<HTMLButtonElement>()
 let storageRequest = 0
 
 const configured = computed(() => Boolean(current.value?.model && current.value.destination))
@@ -53,7 +57,7 @@ const serviceLabel = computed(() => {
   if (receipt.value) return '已测试 · 待保存'
   if (modelState.value === 'testing') return '正在测试'
   if (modelState.value === 'failed') return '连接失败'
-  if (!configured.value) return '未配置'
+  if (!configured.value) return modelDisabled.value ? '已停用' : '未配置'
   return modelState.value === 'connected' ? '已连接' : '已配置 · 待测试'
 })
 
@@ -82,6 +86,7 @@ watch([modelBase, modelId, modelKey, removeKey], () => {
 
 function updateModel(settings: WorkspaceSettings) {
   current.value = settings
+  confirmClear.value = false
   modelBase.value = settings.model_base_url || ''
   modelId.value = settings.model || ''
   modelKey.value = ''
@@ -90,6 +95,19 @@ function updateModel(settings: WorkspaceSettings) {
   modelState.value = 'untested'
   modelNotice.value = ''
   modelSaveError.value = ''
+  editingModel.value = !settings.model || !settings.destination
+}
+
+async function editModel() {
+  editingModel.value = true
+  await nextTick()
+  baseField.value?.focus()
+}
+
+async function closeModelEditor() {
+  if (current.value) updateModel(current.value)
+  await nextTick()
+  editModelTrigger.value?.focus()
 }
 
 async function load() {
@@ -170,13 +188,20 @@ async function saveModel() {
   modelSaveError.value = ''
   try {
     updateModel(await api<WorkspaceSettings>('/settings/model', json('PUT', { ...draftPayload(), receipt: receipt.value })))
+    modelDisabled.value = false
     modelState.value = 'connected'
     modelNotice.value = '模型配置已保存到当前工作区。'
   } catch (cause) {
     receipt.value = ''
     modelState.value = 'untested'
     modelSaveError.value = message(cause)
-  } finally { savingModel.value = false }
+  } finally {
+    savingModel.value = false
+    if (!editingModel.value) {
+      await nextTick()
+      editModelTrigger.value?.focus()
+    }
+  }
 }
 
 async function clearModel() {
@@ -185,6 +210,7 @@ async function clearModel() {
   modelSaveError.value = ''
   try {
     updateModel(await api<WorkspaceSettings>('/settings/model', { method: 'DELETE' }))
+    modelDisabled.value = true
     modelNotice.value = '已停用当前工作区的模型服务。'
   } catch (cause) { modelSaveError.value = message(cause) }
   finally {
@@ -213,54 +239,71 @@ onMounted(() => {
       <section id="model-service" ref="modelSection" class="card preferences-card" tabindex="-1" aria-labelledby="model-service-title">
         <header class="preferences-header">
           <div><h2 id="model-service-title">AI 模型服务</h2><p>为当前工作区连接 OpenAI 兼容接口，启用问答、摘要、解释和翻译。</p></div>
-          <span v-if="current" class="service-badge" :class="'service-' + modelState" role="status">{{ serviceLabel }}</span>
+          <span v-if="current" class="service-badge" :class="['service-' + modelState, { 'service-pending': receipt }]" role="status">{{ serviceLabel }}</span>
         </header>
         <p v-if="loading" class="preferences-message" role="status">正在读取模型服务状态…</p>
         <div v-else-if="settingsError" class="error" role="alert">{{ settingsError }}
           <button class="text-link" type="button" @click="load">重试</button>
         </div>
-        <form v-else-if="current" class="workspace-model-form" @submit.prevent="saveModel">
-          <p v-if="current.model_source === 'deployment'" class="muted">当前使用部署默认模型。下方可保存此工作区自己的配置。</p>
-          <div class="workspace-model-fields">
-            <label class="field">API Base URL
-              <input v-model="modelBase" :disabled="modelBusy" maxlength="500" placeholder="https://api.example.com/v1"
-                inputmode="url" autocomplete="off" spellcheck="false" />
-            </label>
-            <label class="field">模型 ID
-              <input v-model="modelId" :disabled="modelBusy" maxlength="160" placeholder="输入模型服务提供的 ID"
-                autocomplete="off" spellcheck="false" />
-            </label>
-            <label class="field workspace-model-secret">API Key
-              <input v-model="modelKey" :disabled="modelBusy || removeKey" type="password" maxlength="4096"
-                :placeholder="canKeepKey ? '已保存，留空沿用' : '输入 API Key（服务允许匿名访问时可留空）'"
-                autocomplete="off" aria-describedby="workspace-model-key-help" />
-            </label>
-          </div>
-          <p id="workspace-model-key-help" class="muted">{{ current.model_key_saved && !canKeepKey
-            ? '更换接口地址时请重新输入对应的密钥。' : '密钥加密保存在 DocLab 服务端。' }}</p>
-          <label v-if="canKeepKey && !modelKey" class="workspace-model-clear-key">
-            <input v-model="removeKey" type="checkbox" :disabled="modelBusy" /> 移除已保存的 API Key
-          </label>
-          <p class="muted">连接测试会向填写的地址发送固定测试短句。测试成功后可保存配置。</p>
-          <div class="preferences-actions">
-            <button type="button" class="button" :disabled="modelBusy || !draftBase || !draftModel" @click="testModel">
-              {{ modelState === 'testing' ? '正在测试连接…' : modelState === 'failed' ? '重试连接' : '测试连接' }}
-            </button>
-            <button type="submit" class="button primary" :disabled="modelBusy || !receipt">{{ savingModel ? '正在保存…' : '保存配置' }}</button>
-            <button v-if="configured && !confirmClear" type="button" class="text-link" :disabled="modelBusy"
-              @click="confirmClear = true">停用模型</button>
-            <a class="text-link" :href="guide" target="_blank" rel="noopener">模型配置指南 <ArrowUpRight :size="14" /></a>
-          </div>
-          <div v-if="confirmClear" class="workspace-model-confirm">
-            <p>确认停用此工作区的模型服务？已保存的配置将被清除，原文检索和历史回答仍可使用。</p>
-            <div class="preferences-actions">
-              <button type="button" class="button" :disabled="modelBusy" @click="confirmClear = false">取消</button>
-              <button type="button" class="button danger" :disabled="modelBusy" @click="clearModel">确认停用</button>
+        <div v-else-if="current" class="workspace-model">
+          <div v-if="configured" class="workspace-model-overview">
+            <dl class="workspace-model-summary">
+              <div><dt>生效模型</dt><dd>{{ current.model }}</dd></div>
+              <div><dt>服务来源</dt><dd>{{ current.model_source === 'deployment' ? '部署默认模型' : '当前工作区' }}</dd></div>
+              <div class="workspace-model-endpoint"><dt>发送目标</dt><dd>{{ current.destination }}</dd></div>
+            </dl>
+            <div v-if="!editingModel" class="preferences-actions">
+              <button ref="editModelTrigger" type="button" class="button" :disabled="modelBusy" @click="editModel">编辑配置</button>
+              <button type="button" class="button" :disabled="modelBusy" @click="testModel">
+                {{ modelState === 'testing' ? '正在测试连接…' : modelState === 'failed' ? '重试连接' : '测试连接' }}
+              </button>
             </div>
           </div>
+          <form v-if="editingModel" class="workspace-model-form" @submit.prevent="saveModel">
+            <p v-if="configured" class="workspace-model-draft">{{ draftChanged ? '当前修改待测试和保存' : '编辑模型配置' }}</p>
+            <p v-if="current.model_source === 'deployment'" class="muted">当前使用部署默认模型。下方可保存此工作区自己的配置。</p>
+            <div class="workspace-model-fields">
+              <label class="field">API Base URL
+                <input ref="baseField" v-model="modelBase" :disabled="modelBusy" maxlength="500" placeholder="https://api.example.com/v1"
+                  inputmode="url" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">模型 ID
+                <input v-model="modelId" :disabled="modelBusy" maxlength="160" placeholder="输入模型服务提供的 ID"
+                  autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field workspace-model-secret">API Key
+                <input v-model="modelKey" :disabled="modelBusy || removeKey" type="password" maxlength="4096"
+                  :placeholder="canKeepKey ? '已保存，留空沿用' : '输入 API Key（服务允许匿名访问时可留空）'"
+                  autocomplete="off" aria-describedby="workspace-model-key-help" />
+              </label>
+            </div>
+            <p id="workspace-model-key-help" class="muted">{{ current.model_key_saved && !canKeepKey
+              ? '更换接口地址时请重新输入对应的密钥。' : '密钥加密保存在 DocLab 服务端。' }}</p>
+            <label v-if="canKeepKey && !modelKey" class="workspace-model-clear-key">
+              <input v-model="removeKey" type="checkbox" :disabled="modelBusy" /> 移除已保存的 API Key
+            </label>
+            <p class="muted">连接测试会向填写的地址发送固定测试短句。测试成功后可保存配置。</p>
+            <div class="preferences-actions">
+              <button type="button" class="button" :disabled="modelBusy || !draftBase || !draftModel" @click="testModel">
+                {{ modelState === 'testing' ? '正在测试连接…' : modelState === 'failed' ? '重试连接' : '测试连接' }}
+              </button>
+              <button type="submit" class="button primary" :disabled="modelBusy || !receipt">{{ savingModel ? '正在保存…' : '保存配置' }}</button>
+              <button v-if="configured" type="button" class="button" :disabled="modelBusy" @click="closeModelEditor">取消编辑</button>
+              <button v-if="configured && !confirmClear" type="button" class="text-link" :disabled="modelBusy"
+                @click="confirmClear = true">停用模型</button>
+              <a class="text-link" :href="guide" target="_blank" rel="noopener">模型配置指南 <ArrowUpRight :size="14" /></a>
+            </div>
+            <div v-if="confirmClear" class="workspace-model-confirm">
+              <p>确认停用此工作区的模型服务？已保存的配置将被清除，原文检索和历史回答仍可使用。</p>
+              <div class="preferences-actions">
+                <button type="button" class="button" :disabled="modelBusy" @click="confirmClear = false">取消</button>
+                <button type="button" class="button danger" :disabled="modelBusy" @click="clearModel">确认停用</button>
+              </div>
+            </div>
+          </form>
           <p v-if="modelSaveError || modelState === 'failed'" class="error preferences-model-error" role="alert">{{ modelSaveError || modelNotice }}</p>
           <p v-else-if="modelNotice" class="preferences-success" role="status">{{ modelNotice }}</p>
-        </form>
+        </div>
       </section>
 
       <section class="card preferences-card" aria-labelledby="appearance-title">

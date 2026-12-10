@@ -385,8 +385,13 @@ test('窄屏阅读器在模型未配置时仍可检索原文', async ({ page }, 
   await expect(assistant.getByRole('link', { name: '配置 AI 模型' })).toBeVisible()
   await assistant.getByRole('button', { name: '建立索引', exact: true }).click()
   await assistant.getByRole('button', { name: '原文检索', exact: true }).click()
+  await page.route('**/api/documents/*/evidence', (route) => route.fulfill({
+    status: 503, json: { error: { code: 'temporary_failure', message: '原文检索暂时不可用。' } },
+  }), { times: 1 })
   await assistant.getByRole('textbox', { name: '问题或关键词' }).fill('Reference notes')
   await assistant.getByRole('button', { name: '查找原文' }).click()
+  await expect(assistant.getByRole('alert')).toContainText('原文检索暂时不可用。')
+  await assistant.getByRole('button', { name: '重试本次请求' }).click()
   await assistant.getByRole('button', { name: '第 2 页', exact: true }).click()
   await expect(assistant).toBeHidden()
   await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeVisible()
@@ -616,6 +621,8 @@ test('工作区模型配置须测试后保存，重新打开时只显示密钥�
   const section = page.getByRole('region', { name: 'AI 模型服务' })
   const key = section.getByLabel('API Key', { exact: true })
   const save = section.getByRole('button', { name: '保存配置', exact: true })
+  await expect(section.getByText('部署默认模型', { exact: true })).toBeVisible()
+  await section.getByRole('button', { name: '编辑配置' }).click()
   await expect(section.getByLabel('API Base URL')).toHaveValue('http://127.0.0.1:9005/v1')
   await key.fill('doclab-test-only')
   await expect(key).toHaveAttribute('type', 'password')
@@ -625,8 +632,11 @@ test('工作区模型配置须测试后保存，重新打开时只显示密钥�
   await expect(section.getByText('已测试 · 待保存')).toBeVisible()
   await save.click()
   await expect(section.getByText('模型配置已保存到当前工作区。')).toBeVisible()
-  await expect(key).toHaveValue('')
+  await expect(key).toHaveCount(0)
   await page.reload()
+  await expect(section.getByRole('button', { name: '编辑配置' })).toBeVisible()
+  await expect(key).toHaveCount(0)
+  await section.getByRole('button', { name: '编辑配置' }).click()
   await expect(key).toHaveValue('')
   await expect(key).toHaveAttribute('placeholder', '已保存，留空沿用')
   await section.getByLabel('移除已保存的 API Key').check()
@@ -637,12 +647,13 @@ test('工作区模型配置须测试后保存，重新打开时只显示密钥�
   try {
     const other = await isolated.newPage()
     await other.goto(new URL('/settings', page.url()).toString())
-    await expect(other.getByText('当前使用部署默认模型。', { exact: false })).toBeVisible()
+    await expect(other.getByText('部署默认模型', { exact: true })).toBeVisible()
+    await other.getByRole('button', { name: '编辑配置' }).click()
     await expect(other.getByLabel('API Key', { exact: true })).not.toHaveAttribute('placeholder', '已保存，留空沿用')
   } finally { await isolated.close() }
   await section.getByRole('button', { name: '停用模型', exact: true }).click()
   await section.getByRole('button', { name: '确认停用', exact: true }).click()
-  await expect(section.getByText('未配置', { exact: true })).toBeVisible()
+  await expect(section.getByText('已停用', { exact: true })).toBeVisible()
 })
 
 test('设置会保存浏览器与 OCR 偏好，阅读器按新偏好打开', async ({ page }, testInfo) => {
@@ -927,4 +938,162 @@ test('从文档库添加弹窗在单选和多选时完整显示文件行', async
     await expect(picker).toBeHidden()
     await expect(page.locator('.picked-list li')).toHaveCount(multiple ? 2 : 1)
   }
+})
+
+test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page }, testInfo) => {
+  test.setTimeout(70_000)
+  const pdf = testInfo.outputPath('layout-research.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'DocLab layout research'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  const buffer = readFileSync(pdf)
+  await page.request.post('/api/workspace')
+  const longName = 'DocLab-' + 'long-research-document-title-'.repeat(4) + '.pdf'
+  let primary = ''
+  for (let i = 0; i < 18; i++) {
+    const response = await page.request.post('/api/documents', { multipart: {
+      file: { name: i === 17 ? longName : `layout-document-${i}.pdf`, mimeType: 'application/pdf', buffer },
+    } })
+    expect(response.status()).toBe(201)
+    primary = (await response.json()).data.id
+    const note = await page.request.post('/api/notes', { data: {
+      title: `阅读笔记 ${i + 1}`, body: '## 研究方法\n\n比较不同样本的实验结果。\n\n| 样本 | 测量值 |\n| --- | --- |\n| A | $E=mc^2$ |', document_id: primary,
+    } })
+    expect(note.status()).toBe(201)
+  }
+
+  const layouts = [
+    { path: '/', heading: '文档工作台', mode: 'standard', image: 'round2-home' },
+    { path: '/library', heading: '文档库', mode: 'workspace', image: 'round2-library' },
+    { path: '/tools', heading: '文档工具', mode: 'standard', image: 'round2-tools' },
+    { path: '/tools?op=split', heading: '拆分 PDF', mode: 'workspace' },
+    { path: '/tasks', heading: '任务记录', mode: 'standard', image: 'round2-tasks' },
+    { path: '/notes', heading: '知识笔记', mode: 'workspace', image: 'round2-notes' },
+    { path: '/settings', heading: '设置', mode: 'focused', image: 'round2-settings' },
+  ]
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  for (const [width, height] of [[1280, 720], [1440, 900], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height })
+    await page.emulateMedia({ colorScheme: width === 1920 ? 'dark' : 'light' })
+    let standardBounds: { x: number; width: number } | undefined
+    for (const layout of layouts) {
+      await page.goto(layout.path)
+      await expect(page.getByRole('heading', { name: layout.heading, exact: true })).toBeVisible()
+      const main = page.getByRole('main')
+      await expect(main).toHaveClass(new RegExp('layout-' + layout.mode))
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      const bounds = layout.mode === 'workspace' ? null : await main.evaluate((element) => {
+        const bounds = element.querySelector('.page')?.getBoundingClientRect()
+        return bounds ? { x: bounds.x, width: bounds.width } : null
+      })
+      if (layout.mode !== 'workspace') expect(bounds).not.toBeNull()
+      if (layout.mode === 'standard' && bounds) {
+        const geometry = { x: bounds.x, width: bounds.width }
+        if (standardBounds) expect(geometry).toEqual(standardBounds)
+        standardBounds = geometry
+        expect(bounds.width).toBeLessThanOrEqual(1440)
+      }
+      if (layout.mode === 'focused' && bounds) expect(bounds.width).toBeLessThanOrEqual(940)
+      if (width === 1440 && layout.image) await capture(page, layout.image)
+      if (width === 1920 && ['round2-library', 'round2-settings'].includes(layout.image || '')) {
+        await capture(page, layout.image + '-dark')
+      }
+    }
+  }
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/library')
+  const files = page.getByRole('region', { name: '文档列表区域' })
+  const nav = page.getByRole('navigation', { name: '文档库分类' })
+  const toolbar = page.getByRole('searchbox', { name: '搜索文件名或标签' })
+  const toggle = page.getByRole('button', { name: '收起文档分类' })
+  await expect(nav).toBeVisible()
+  await expect(files.getByRole('link', { name: longName, exact: true })).toHaveAttribute('title', longName)
+  const before = await toolbar.boundingBox()
+  const metrics = await files.evaluate((element) => {
+    element.scrollTop = 250
+    return { scrollTop: element.scrollTop, viewportEnd: element.getBoundingClientRect().bottom, pageScroll: window.scrollY }
+  })
+  expect(metrics.scrollTop).toBe(250)
+  expect(metrics.viewportEnd).toBeCloseTo(720, 0)
+  expect(metrics.pageScroll).toBe(0)
+  expect(await toolbar.boundingBox()).toEqual(before)
+  await expect(files.getByText('未阅读').first()).toBeAttached()
+  await toggle.click()
+  await expect(nav).toBeHidden()
+  await page.getByRole('button', { name: '收起主导航' }).click()
+  await expect(page.getByRole('button', { name: '展开主导航' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: '展开主导航' })).toBeVisible()
+
+  await page.goto('/notes')
+  const notes = page.getByRole('complementary', { name: '笔记列表' }).locator('.notes-nav-list')
+  const noteScroll = await notes.evaluate((element) => { element.scrollTop = 200; return element.scrollTop })
+  expect(noteScroll).toBeGreaterThan(0)
+  await expect(page.getByRole('heading', { name: '研究方法' })).toBeVisible()
+
+  await page.route(`**/api/documents/${primary}/file`, (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await page.goto(`/reader/${primary}`)
+  await expect(page.getByRole('heading', { name: '无法打开文档' })).toBeVisible()
+  await page.getByRole('button', { name: '重新加载 PDF' }).click()
+  await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
+  const surface = page.locator('.pdf-surface')
+  await page.getByRole('button', { name: '放大', exact: true }).click()
+  await expect(page.locator('.pdf-sheet')).not.toHaveClass(/pdf-rendering/)
+  const top = await surface.evaluate((element) => { element.scrollTop = 180; return element.scrollTop })
+  expect(top).toBeGreaterThan(80)
+  await page.getByRole('button', { name: '放大', exact: true }).click()
+  await expect(page.locator('.pdf-sheet')).not.toHaveClass(/pdf-rendering/)
+  expect(await surface.evaluate((element) => element.scrollTop)).toBeGreaterThan(top)
+  await page.getByRole('button', { name: '适应宽度', exact: true }).click()
+  await page.getByRole('button', { name: '文档助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await expect(assistant).toBeVisible()
+  await assistant.getByRole('button', { name: '悬浮文档助手' }).click()
+  await expect(page.locator('.assistant-floating')).toBeVisible()
+  const frame = await page.locator('.assistant-floating').boundingBox()
+  expect(frame!.x + frame!.width).toBeLessThanOrEqual(1280)
+  expect(frame!.y + frame!.height).toBeLessThanOrEqual(720)
+  await assistant.getByRole('button', { name: '停靠文档助手' }).click()
+  await expect(page.locator('.assistant-floating')).toHaveCount(0)
+  await capture(page, 'round2-reader')
+  expect(errors).toEqual([])
+})
+
+test('任务历史分页、类型筛选和详情展示实际处理产物', async ({ page }, testInfo) => {
+  test.setTimeout(55_000)
+  const pdf = testInfo.outputPath('task-history.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'DocLab task history'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.request.post('/api/workspace')
+  const response = await page.request.post('/api/documents', { multipart: {
+    file: { name: 'task-history.pdf', mimeType: 'application/pdf', buffer: readFileSync(pdf) },
+  } })
+  expect(response.status()).toBe(201)
+  const { data: doc } = await response.json()
+  const taskRecords = async () => (await (await page.request.get('/api/tasks')).json()).data as { status: string }[]
+  for (const count of [5, 10, 13]) {
+    const existing = (await taskRecords()).length
+    for (let i = existing; i < count; i++) {
+      const task = await page.request.post('/api/tasks', { data: {
+        operation: i % 2 ? 'markdown' : 'text', documents: [doc.id],
+      } })
+      expect(task.status()).toBe(202)
+    }
+    await expect.poll(async () => (await taskRecords()).filter(({ status }) => status === 'succeeded').length,
+      { timeout: 15_000 }).toBe(count)
+  }
+  await page.goto('/tasks')
+  const history = page.getByRole('table', { name: '历史任务' })
+  await expect(history.locator('tbody tr')).toHaveCount(12)
+  await page.getByRole('button', { name: '下一页历史任务' }).click()
+  await expect(history.locator('tbody tr')).toHaveCount(1)
+  await page.getByLabel('筛选任务类型').selectOption('markdown')
+  await expect(history.locator('tbody tr')).toHaveCount(6)
+  await expect(history.getByText('PDF 转 Markdown', { exact: true })).toHaveCount(6)
+  await capture(page, 'round2-task-history')
+  await history.getByRole('button', { name: '查看PDF 转 Markdown详情', exact: true }).first().click()
+  await expect(page.getByRole('region', { name: 'Markdown 源文' })).toContainText('Reference notes')
 })

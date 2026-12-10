@@ -371,7 +371,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
     <ToolLibraryPicker v-if="libraryOpen" :multiple="merge" :exclude="merge ? documents : []"
       :limit="merge ? limit - documents.length : 1" @close="libraryOpen = false" @add="addDocuments" />
     <NModal :show="Boolean(previewDocument)" @update:show="!$event && (previewDocument = undefined)">
-      <section v-if="previewDocument" class="modal card tool-next-dialog tool-source-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-preview-title">
+      <div v-if="previewDocument" class="modal card tool-next-dialog tool-source-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-preview-title">
         <div class="section-head"><h2 id="tool-preview-title">{{ previewDocument.name }}</h2>
           <button type="button" class="icon-btn" aria-label="关闭源文件预览" @click="previewDocument = undefined"><X :size="19" /></button>
         </div>
@@ -382,10 +382,10 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
           <RouterLink class="text-link" :to="{ name: 'reader', params: { id: previewDocument.id }, query: { page: previewPage } }"
             target="_blank" rel="noopener">在阅读器打开 <ArrowUpRight :size="14" /></RouterLink>
         </div>
-      </section>
+      </div>
     </NModal>
     <NModal :show="Boolean(nextDocument)" @update:show="!$event && (nextDocument = undefined)">
-      <section class="modal card tool-next-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-next-title">
+      <div class="modal card tool-next-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-next-title">
         <div class="section-head"><h2 id="tool-next-title">选择下一项工具</h2>
           <button type="button" class="icon-btn" aria-label="关闭工具选择" @click="nextDocument = undefined"><X :size="19" /></button></div>
         <p class="muted">「{{ nextDocument?.name }}」已添加到文档库。</p>
@@ -395,7 +395,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
           </RouterLink>
         </div>
         <RouterLink v-if="nextDocument" class="text-link" :to="{ name: 'reader', params: { id: nextDocument.id } }">在 DocLab 阅读器打开 <ArrowUpRight :size="14" /></RouterLink>
-      </section>
+      </div>
     </NModal>
   </div>
 </template>

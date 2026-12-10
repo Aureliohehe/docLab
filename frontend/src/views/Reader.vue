@@ -36,6 +36,7 @@ const loadingError = ref('')
 const renderError = ref('')
 const loading = ref(true)
 const rendering = ref(true)
+const renderedPage = ref<number>()
 const side = ref(true)
 const assistantOpen = ref(false)
 const assistantVisited = ref(false)
@@ -307,7 +308,7 @@ let renderGeneration = 0
 let searchGeneration = 0
 let closed = false
 
-watch([page, zoom, width], () => { void render() })
+watch([page, zoom, () => zoom.value === null ? width.value : 0], () => { void render() })
 watch(page, (value) => { clearSelection(); pageInput.value = String(value); scrollArea.value?.scrollTo(0, 0) })
 watch(() => route.query.page, (value) => { if (value && pdf.value) jump(value) })
 const noteSource = ref<NoteRecord['sources'][number]>()
@@ -400,15 +401,21 @@ async function render() {
   const element = canvas.value
   layer.replaceChildren()
   try {
-    const pdfPage = await pdf.value.getPage(page.value)
+    const target = page.value
+    const pdfPage = await pdf.value.getPage(target)
     if (generation !== renderGeneration || closed) return
     const original = pdfPage.getViewport({ scale: 1 })
     const scale = zoom.value ?? Math.min(1.35, Math.max(0.1, (width.value - 48) / original.width))
     const viewport = pdfPage.getViewport({ scale })
     const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / viewport.width, 4096 / viewport.height)
+    const surface = scrollArea.value
+    const previousHeight = sheet.value.offsetHeight
+    const scrollFraction = surface && renderedPage.value === target && previousHeight
+      ? surface.scrollTop / previousHeight : 0
     shownZoom.value = Math.round(scale * 100)
     sheet.value.style.width = `${viewport.width}px`
     sheet.value.style.height = `${viewport.height}px`
+    if (surface && scrollFraction) surface.scrollTop = scrollFraction * viewport.height
     sheet.value.style.setProperty('--total-scale-factor', String(scale * pdfPage.userUnit))
     sheet.value.style.setProperty('--scale-round-x', '1px')
     sheet.value.style.setProperty('--scale-round-y', '1px')
@@ -418,6 +425,7 @@ async function render() {
     activeRender = job
     await job.promise
     if (generation !== renderGeneration || closed) return
+    renderedPage.value = target
     rendering.value = false
     textLayer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: layer, viewport })
     try {
@@ -495,10 +503,12 @@ async function find() {
   if (matches.length) jump(matches[0].page)
 }
 
-onMounted(async () => {
-  document.addEventListener('selectionchange', captureSelection)
-  if (window.matchMedia('(max-width: 750px)').matches) side.value = false
+async function loadDocument() {
+  loading.value = true
+  loadingError.value = ''
   try {
+    await loadTask?.destroy().catch(() => {})
+    if (closed) return
     record.value = await api<DocumentRecord>(`/documents/${id}`)
     if (closed) return
     loadTask = openPdf(id)
@@ -525,7 +535,7 @@ onMounted(async () => {
     resize.observe(surface)
     resize.observe(workspace)
     measure()
-    void render()
+    if (zoom.value !== null) void render()
     try {
       const tree = await opened.getOutline()
       type Item = NonNullable<typeof tree>[number]
@@ -556,6 +566,12 @@ onMounted(async () => {
       loading.value = false
     }
   }
+}
+
+onMounted(() => {
+  document.addEventListener('selectionchange', captureSelection)
+  if (window.matchMedia('(max-width: 750px)').matches) side.value = false
+  void loadDocument()
 })
 
 onUnmounted(() => {
@@ -609,7 +625,14 @@ onUnmounted(() => {
         </div>
       </template>
     </header>
-    <div v-if="loadingError" class="empty reader-error"><h2>无法打开文档</h2><p role="alert">{{ loadingError }}</p><RouterLink class="button" to="/library">返回文档库</RouterLink></div>
+    <div v-if="loadingError" class="empty reader-error">
+      <h2>无法打开文档</h2>
+      <p role="alert">{{ loadingError }}</p>
+      <div class="reader-recovery">
+        <button type="button" class="button" @click="loadDocument">重新加载 PDF</button>
+        <RouterLink class="button" to="/library">返回文档库</RouterLink>
+      </div>
+    </div>
     <p v-else-if="loading" class="loading" role="status">正在加载 PDF…</p>
     <div v-else ref="layout" class="reader-layout" :style="{ '--outline-width': outlineWidth + 'px', '--assistant-width': assistantWidth + 'px' }">
       <aside v-if="side" ref="outlinePanel" class="reader-outline" aria-label="文档导航" @keydown.esc.stop="closePanel('outline')">
@@ -681,8 +704,8 @@ onUnmounted(() => {
         @pointerdown="startDrag($event, 'outline')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'outline')"></div>
       <section ref="scrollArea" class="pdf-surface" aria-label="PDF 页面" tabindex="0" @scroll.passive="selected && captureSelection()" @keydown.esc="selected && clearSelection()">
         <p v-if="renderError" class="error pdf-message" role="alert">{{ renderError }}</p>
-        <p v-else-if="rendering" class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
-        <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || rendering }">
+        <p v-else-if="rendering && renderedPage !== page" class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
+        <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || renderedPage !== page, 'pdf-rendering': rendering }">
           <canvas ref="canvas" :aria-label="'PDF 第 ' + page + ' 页'"></canvas>
           <div class="reader-highlights" aria-hidden="true">
             <template v-if="noteSource?.page === page">

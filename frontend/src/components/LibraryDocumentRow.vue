@@ -4,22 +4,12 @@ import { Download, Ellipsis, Pencil, Star, Trash2 } from 'lucide-vue-next'
 import { dateLabel, fileUrl, sizeLabel } from '../api'
 import type { DocumentRecord } from '../api'
 import DocumentCover from './DocumentCover.vue'
+import DocumentIndexStatus from './DocumentIndexStatus.vue'
 
 const props = defineProps<{ doc: DocumentRecord; page: number | null; checked: boolean; savingFavorite: boolean; activeTag: string }>()
 const emit = defineEmits<{ select: [checked: boolean]; favorite: []; edit: []; remove: []; tag: [name: string] }>()
 const reader = computed(() => ({ name: 'reader', params: { id: props.doc.id } }))
 const download = computed(() => fileUrl(props.doc.id, true))
-const indexText = computed(() => {
-  const index = props.doc.index
-  if (index === undefined) return ''
-  if (!index) return '未建立索引'
-  if (index.status === 'queued' || index.status === 'running') return '索引处理中'
-  if (index.status === 'failed') return '索引失败'
-  if (index.status === 'cancelled' && !index.chunk_count) return '未建立索引'
-  if (!index.chunk_count) return '无可检索文本'
-  return index.method === 'ocr' ? 'OCR 已索引' : '已建立索引'
-})
-
 function closeOutside(event: FocusEvent) {
   const menu = event.currentTarget as HTMLDetailsElement
   if (!menu.contains(event.relatedTarget as Node | null)) menu.open = false
@@ -63,12 +53,11 @@ function remove(event: MouseEvent) {
     <div class="library-row-state">
       <RouterLink v-if="page" class="library-position" :to="reader" :aria-label="`继续阅读 ${doc.name}，第 ${page} / ${doc.pages} 页`">
         第 {{ page }} / {{ doc.pages }} 页
-        <progress :value="page" :max="doc.pages" aria-hidden="true" />
+        <progress class="reading-progress" :value="page" :max="doc.pages" aria-hidden="true" />
       </RouterLink>
-      <time v-else :datetime="doc.created_at" title="上传时间">{{ dateLabel(doc.created_at) }}</time>
-      <span v-if="indexText" class="library-index" :class="{ 'index-ready': doc.index?.status === 'succeeded' && doc.index.chunk_count, 'index-failed': doc.index?.status === 'failed', 'index-active': doc.index?.status === 'queued' || doc.index?.status === 'running' }">
-        {{ indexText }}
-      </span>
+      <span v-else class="library-unread">未阅读</span>
+      <DocumentIndexStatus :index="doc.index" />
+      <time class="library-uploaded" :datetime="doc.created_at" title="上传时间">{{ dateLabel(doc.created_at) }}</time>
     </div>
     <div class="library-row-actions">
       <div class="library-quick-actions">
