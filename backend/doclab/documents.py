@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .dependencies import owned, owner, session
-from .models import Document, Folder, Tag, Task, identifier
+from .models import Document, DocumentIndex, Folder, Tag, Task, identifier
 from .pdf_worker import MAX_BYTES
 from .schemas import DocumentInput, FolderInput
 from .service import ACTIVE_TASKS, Problem
@@ -32,7 +32,7 @@ def view(document: Document):
 
 
 @router.get("/documents")
-def documents(q: str = "", folder: str = "", tag: str = "", favorite: bool = False,
+def documents(q: str = "", folder: str = "", tag: str = "", favorite: bool = False, include_index: bool = False,
               key: str = Depends(owner), db: Session = Depends(session)):
     query = select(Document).where(Document.workspace_id == key)
     if q.strip():
@@ -45,7 +45,14 @@ def documents(q: str = "", folder: str = "", tag: str = "", favorite: bool = Fal
         query = query.where(Document.tags.any(Tag.name == tag))
     if favorite:
         query = query.where(Document.favorite.is_(True))
-    return {"data": [view(doc) for doc in db.scalars(query.order_by(Document.created_at.desc()))]}
+    query = query.order_by(Document.created_at.desc())
+    if not include_index:
+        return {"data": [view(doc) for doc in db.scalars(query)]}
+    query = (query.add_columns(Task.status, DocumentIndex.chunk_count, DocumentIndex.method)
+             .outerjoin(DocumentIndex, DocumentIndex.document_id == Document.id)
+             .outerjoin(Task, (Task.id == DocumentIndex.task_id) & (Task.workspace_id == Document.workspace_id)))
+    return {"data": [{**view(doc), "index": {"status": status, "chunk_count": chunks, "method": method}
+                      if status is not None else None} for doc, status, chunks, method in db.execute(query)]}
 
 
 @router.post("/documents", status_code=201)

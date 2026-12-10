@@ -1,22 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ArrowUpRight, BookOpen, Database, FileSearch, History, NotebookPen, Plus, RefreshCw, ScanText, Send, Sparkles, Square } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, FileSearch, FileText, History, LoaderCircle, MessageCircle, NotebookPen, PanelRight, PictureInPicture2, Plus, RefreshCw, ScanText, Send, Sparkles, Square, X } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
-import TaskStatus from './TaskStatus.vue'
 import { api, dateLabel, json, message, ocrNames, streamAnalysis } from '../api'
 import type { AnalysisEvent, AnalysisInput, Conversation, Evidence, IndexStatus, NoteRecord, SavedAnswer, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { renderAnswer } from '../markdown'
 
-const props = defineProps<{ id: string; page: number; pages: number; focusMode?: string;
-  selection?: { text: string; page: number; action: 'explain' | 'translate' } }>()
-const emit = defineEmits<{ jump: [page: number] }>()
+const props = defineProps<{ id: string; page: number; pages: number; focusMode?: string; floating: boolean;
+  selection?: { text: string; page: number; action: 'explain' | 'translate' | 'question' } }>()
+const emit = defineEmits<{ jump: [page: number]; float: []; close: [] }>()
 const store = useWorkspace()
 const router = useRouter()
 const index = ref<IndexStatus>()
+const indexed = computed(() => Boolean(index.value?.chunk_count))
+const processing = computed(() => index.value?.status === 'running' || index.value?.status === 'queued')
 const config = ref<{ available: boolean; destination: string | null }>()
 const indexError = ref('')
 const configError = ref('')
+const settingsError = ref('')
 const syncingIndex = ref(false)
 const question = ref('')
 const scope = ref<'all' | 'page'>('all')
@@ -25,6 +27,10 @@ const questionControl = ref<HTMLTextAreaElement>()
 const consentControl = ref<HTMLInputElement>()
 const indexControl = ref<HTMLButtonElement>()
 const ocrControl = ref<HTMLButtonElement>()
+const summaryControl = ref<HTMLButtonElement>()
+const selectionControl = ref<HTMLButtonElement>()
+const readingStatus = ref<HTMLDetailsElement>()
+const results = ref<HTMLElement>()
 const activity = ref<'search' | 'analysis' | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -45,6 +51,17 @@ const settings = ref<WorkspaceSettings>()
 const ocrOverLimit = computed(() => settings.value && props.pages > settings.value.ocr_max_pages)
 const selectedAction = ref<typeof props.selection>()
 const targetLanguage = ref<'中文' | 'English'>('中文')
+type AssistantMode = 'question' | 'search' | 'summary'
+const tabs = [
+  { id: 'question', label: '智能问答', icon: MessageCircle },
+  { id: 'search', label: '原文检索', icon: FileSearch },
+  { id: 'summary', label: '文档摘要', icon: FileText },
+] as const
+const mode = ref<AssistantMode>(props.focusMode === 'summary' ? 'summary' : 'question')
+const resultMode = ref<AssistantMode>('question')
+const showResult = computed(() => Boolean(resultTitle.value) && resultMode.value === mode.value)
+const showConsent = computed(() => mode.value !== 'search' && Boolean(config.value?.destination) && indexed.value)
+const approvedDestination = ref('')
 const titles = { question: 'AI 回答', summary: '文档总结', explain: '选区解释', translate: '选区翻译' }
 const answerHtml = computed(() => renderAnswer(output.value))
 
@@ -54,19 +71,44 @@ function citationClick(event: MouseEvent) {
   if (item && typeof item !== 'string') emit('jump', item.page_number)
 }
 
-watch([() => props.focusMode, indexControl, ocrControl], ([mode, indexButton, ocrButton]) => {
-  const control = mode === 'ocr' ? ocrButton : mode === 'index' ? indexButton : undefined
+watch([() => props.focusMode, indexControl, ocrControl], ([focus, indexButton, ocrButton]) => {
+  if (focus === 'ocr' && readingStatus.value) readingStatus.value.open = true
+  const control = focus === 'ocr' ? ocrButton : focus === 'index' ? indexButton : undefined
+  if (focus === 'index' && indexed.value && readingStatus.value) readingStatus.value.open = true
   if (control?.getClientRects().length) control.focus({ preventScroll: true })
-}, { flush: 'post' })
+}, { flush: 'post', immediate: true })
 
 watch([() => props.focusMode, () => index.value?.chunk_count, () => config.value?.destination], async ([mode]) => {
   if (!mode || !index.value || !config.value || mode === 'ocr' || mode === 'index' || (mode === 'translate' && indexed.value)) return
   await nextTick()
-  const control = indexed.value ? mode === 'summary' && consentControl.value ? consentControl.value : questionControl.value : indexControl.value
+  const control = indexed.value ? mode === 'summary' ? consentControl.value ?? summaryControl.value : questionControl.value : indexControl.value
   if (control?.getClientRects().length) control.focus({ preventScroll: true })
 })
 
-watch(() => props.selection, (selection) => { selectedAction.value = selection })
+watch(() => props.focusMode, (focus) => {
+  if (focus === 'summary' || focus === 'question') mode.value = focus
+})
+watch(() => props.selection, async (selection) => {
+  if (!selection) return
+  selectedAction.value = selection
+  mode.value = 'question'
+  if (selection.action === 'question') question.value = ''
+  await nextTick()
+  const control = indexed.value
+    ? questionControl.value ?? (consent.value ? selectionControl.value : consentControl.value)
+    : indexControl.value
+  control?.focus()
+}, { immediate: true })
+watch(consent, (allowed) => { approvedDestination.value = allowed ? config.value?.destination || '' : '' })
+
+async function openMode(next: AssistantMode, prompt?: string) {
+  mode.value = next
+  if (prompt) question.value = prompt
+  await nextTick()
+  const field = next === 'summary' ? consentControl.value ?? summaryControl.value : questionControl.value
+  const control = indexed.value ? field : indexControl.value
+  control?.focus()
+}
 
 async function loadHistory() {
   historyError.value = ''
@@ -82,6 +124,8 @@ function replay(answer: SavedAnswer) {
   coverage.value = answer
   resultScope.value = answer.page ? `第 ${answer.page} 页` : '整份文档'
   resultTitle.value = titles[answer.mode]
+  resultMode.value = answer.mode === 'summary' ? 'summary' : 'question'
+  mode.value = resultMode.value
   resultQuestion.value = answer.question
   notice.value = ''
   error.value = ''
@@ -117,8 +161,6 @@ async function saveNote() {
   } catch (cause) { error.value = message(cause) }
   finally { savingNote.value = false }
 }
-const indexed = computed(() => Boolean(index.value?.chunk_count))
-const processing = computed(() => index.value?.status === 'running' || index.value?.status === 'queued')
 let timer: ReturnType<typeof setTimeout>
 let controller: AbortController | undefined
 let closed = false
@@ -127,9 +169,16 @@ async function loadConfig() {
   configError.value = ''
   try {
     config.value = await api('/assistant/config')
+    if (config.value?.destination !== approvedDestination.value) consent.value = false
   } catch (cause) {
     configError.value = message(cause)
   }
+}
+
+async function loadSettings() {
+  settingsError.value = ''
+  try { settings.value = await api<WorkspaceSettings>('/settings') }
+  catch (cause) { settingsError.value = message(cause) }
 }
 
 async function loadIndex(method = 'GET', ocr = false) {
@@ -189,15 +238,19 @@ function append(event: AnalysisEvent) {
 async function execute(mode: AnalysisInput['mode'], local = false) {
   if (activity.value || !indexed.value || mode === 'question' && !question.value.trim()) return
   const destination = config.value?.destination
-  if (!local && (!consent.value || !destination)) return
-  const selection = mode === 'explain' || mode === 'translate' ? selectedAction.value : undefined
+  if (!local && (!consent.value || !destination || approvedDestination.value !== destination)) return
+  const selection = !local && (mode === 'explain' || mode === 'translate' || mode === 'question' && selectedAction.value?.action === 'question')
+    ? selectedAction.value : undefined
   if ((mode === 'explain' || mode === 'translate') && !selection) return
-  const input: AnalysisInput = { mode, question: mode === 'question' ? question.value.trim() : '',
+  const prompt = question.value.trim()
+  const input: AnalysisInput = { mode, question: mode === 'question'
+    ? selection ? `问题：${prompt}\n\n选中文本：${selection.text}`.slice(0, 1000) : prompt : '',
     page: selection?.page ?? (scope.value === 'page' ? props.page : null),
     conversation_id: conversation.value || undefined,
-    selected_text: selection?.text, target_language: targetLanguage.value }
+    selected_text: mode === 'explain' || mode === 'translate' ? selection?.text : undefined, target_language: targetLanguage.value }
   resultScope.value = input.page ? `第 ${input.page} 页` : '整份文档'
   resultTitle.value = local ? '原文检索结果' : titles[mode]
+  resultMode.value = local ? 'search' : mode === 'summary' ? 'summary' : 'question'
   resultQuestion.value = input.question
   savedId.value = ''
   output.value = []
@@ -206,6 +259,7 @@ async function execute(mode: AnalysisInput['mode'], local = false) {
   error.value = ''
   coverage.value = undefined
   activity.value = local ? 'search' : 'analysis'
+  void nextTick(() => results.value?.scrollIntoView({ block: 'nearest' }))
   controller = new AbortController()
   try {
     if (local) {
@@ -219,7 +273,7 @@ async function execute(mode: AnalysisInput['mode'], local = false) {
     }
   } catch (cause) {
     if (!closed) {
-      if (controller.signal.aborted) notice.value = '已停止生成。'
+      if (controller.signal.aborted) notice.value = local ? '已停止检索。' : '已停止生成。'
       else {
         error.value = message(cause)
         if (output.value.length) notice.value = '以下为未完成的回答。'
@@ -235,8 +289,7 @@ onMounted(() => {
   void loadConfig()
   void loadIndex()
   void loadHistory()
-  void api<WorkspaceSettings>('/settings').then((value) => { settings.value = value })
-    .catch((cause) => { configError.value = message(cause) })
+  void loadSettings()
 })
 onUnmounted(() => {
   closed = true
@@ -247,80 +300,94 @@ onUnmounted(() => {
 
 <template>
   <aside class="assistant-panel" aria-label="文档助手">
-    <div class="assistant-header">
-      <Sparkles :size="17" aria-hidden="true" /><h2>文档助手</h2>
-    </div>
-    <p v-if="focusMode === 'translate' && !selectedAction" class="assistant-guidance">在 PDF 中选中文字，点击阅读区上方的「翻译」。</p>
-    <p v-if="focusMode === 'summary' && indexed && config?.available" class="assistant-guidance">选择检索范围并确认发送后，点击「总结」。</p>
-
-    <section class="assistant-index">
-      <div class="section-head"><h3><Database :size="15" /> 文档索引</h3><TaskStatus v-if="processing && index" :status="index.status === 'running' ? 'running' : 'queued'" />
-        <span v-else-if="indexed" class="status succeeded"><i></i> {{ index?.chunk_count }} 个片段</span>
+    <header class="assistant-header">
+      <span class="assistant-mark"><Sparkles :size="17" /></span>
+      <h2>文档助手</h2>
+      <div class="assistant-window-actions">
+        <slot name="handle" />
+        <button type="button" class="icon-btn" :aria-label="floating ? '停靠文档助手' : '悬浮文档助手'"
+          :title="floating ? '停靠文档助手' : '悬浮文档助手'" @click="emit('float')">
+          <PanelRight v-if="floating" :size="17" /><PictureInPicture2 v-else :size="17" />
+        </button>
+        <button type="button" class="icon-btn" aria-label="收起文档助手" title="收起文档助手" @click="emit('close')"><X :size="17" /></button>
       </div>
-      <p v-if="!index && syncingIndex" role="status" class="muted">正在读取索引状态…</p>
-      <p v-else-if="!indexed && !processing && !indexError && !index?.error" class="muted">按页提取正文，建立本地检索索引。</p>
-      <p v-if="indexError || index?.error" class="error" role="alert">{{ indexError || index?.error }}</p>
-      <button v-if="indexError && !index" type="button" class="button" @click="loadIndex()">重试读取状态</button>
-      <button v-else-if="!processing && index" ref="indexControl" type="button" class="button" :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST')">
-        <RefreshCw :size="14" /> {{ indexed ? '重建索引' : '建立索引' }}
-      </button>
-      <button v-if="!processing && settings?.ocr_language && !ocrOverLimit" ref="ocrControl" type="button" class="button"
-        :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST', true)">
-        <ScanText :size="14" /> OCR 识别扫描页
-      </button>
-      <p v-if="settings?.ocr_language" class="muted">
-        {{ ocrNames[settings.ocr_language] }} · 最多 {{ settings.ocr_max_pages }} 页<span v-if="index?.method === 'ocr'"> · 已用 OCR 建立索引</span>
-      </p>
-      <p v-if="settings?.ocr_language && ocrOverLimit" class="muted">
-        这份 PDF 有 {{ pages }} 页，超出 OCR 页数限制。请先
-        <RouterLink class="text-link" :to="{ name: 'tools', query: { op: 'split', document: id } }">拆分 PDF</RouterLink>
-        并导入需要识别的产物。
-      </p>
-    </section>
+    </header>
 
-    <form v-if="indexed" class="assistant-form" @submit.prevent="execute('question', true)">
-      <label class="field">检索范围<select v-model="scope" aria-label="检索范围"><option value="all">整份文档</option><option value="page">当前页（第 {{ page }} 页）</option></select></label>
-      <label class="field">问题或关键词<textarea ref="questionControl" v-model="question" rows="3" maxlength="1000" placeholder="例如：文档使用了什么研究方法？" /></label>
-      <button class="button" :disabled="!question.trim() || Boolean(activity)"><FileSearch :size="15" /> {{ activity === 'search' ? '正在查找…' : '查找原文' }}</button>
+    <div class="assistant-modes" role="group" aria-label="助手模式">
+      <button v-for="tab in tabs" :key="tab.id" type="button" :aria-pressed="mode === tab.id" :disabled="Boolean(activity)"
+        @click="mode = tab.id"><component :is="tab.icon" :size="15" />{{ tab.label }}</button>
+    </div>
 
-      <p v-if="configError" class="error" role="alert">{{ configError }} <button type="button" class="text-link" @click="loadConfig">重试</button></p>
-      <p v-else-if="config && !config.available" class="assistant-config muted">AI 问答和总结需要在后端配置模型服务。原文检索可直接使用。</p>
-      <template v-else-if="config?.destination">
-        <label class="consent">
-          <input ref="consentControl" v-model="consent" type="checkbox" />
-          <span>允许将本轮问题和选中的原文片段发送到 <strong>{{ config.destination }}</strong>。继续提问时也发送同一范围内最近两轮问答。</span>
-        </label>
-        <div class="assistant-buttons">
-          <button class="button primary" type="button" :disabled="!consent || !question.trim() || Boolean(activity)" @click="execute('question')"><Send :size="14" /> 向 AI 提问</button>
-          <button class="button" type="button" :disabled="!consent || Boolean(activity)" @click="execute('summary')">总结</button>
+    <div class="assistant-body">
+      <details ref="readingStatus" class="reading-status">
+        <summary>
+          <LoaderCircle v-if="processing || !index && syncingIndex" :size="15" class="reading-spinner" />
+          <CircleCheck v-else-if="indexed" :size="15" class="reading-ready" />
+          <span v-else class="reading-status-dot"></span>
+          <span role="status">{{ !index && syncingIndex ? '正在读取文档状态…' : processing ? index?.status === 'queued' ? '等待整理文档…' : '正在分析文档…'
+            : indexed ? '文档已就绪' : index?.status === 'succeeded' ? '未检测到可检索文本' : index?.status === 'failed' ? '文档分析失败' : '尚未建立索引' }}</span>
+          <small v-if="indexed && !processing">{{ pages }} 页 · {{ index?.chunk_count }} 个片段</small>
+          <ChevronDown :size="14" class="reading-chevron" />
+        </summary>
+        <div class="reading-status-details">
+          <p v-if="index?.error || indexError" class="error" role="alert">{{ indexError || index?.error }}</p>
+          <p v-if="processing" class="muted">完成后即可检索和引用文档内容。</p>
+          <button v-if="indexError" type="button" class="button" @click="loadIndex()">重试读取状态</button>
+          <button v-if="indexed && !processing" ref="indexControl" type="button" class="button" :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST')"><RefreshCw :size="14" /> 重建索引</button>
+          <button v-if="!processing && settings?.ocr_language && !ocrOverLimit" ref="ocrControl" type="button" class="button"
+            :disabled="syncingIndex || Boolean(activity)" @click="loadIndex('POST', true)"><ScanText :size="14" /> OCR 识别扫描页</button>
+          <p v-if="settings?.ocr_language" class="muted">{{ ocrNames[settings.ocr_language] }} · 最多 {{ settings.ocr_max_pages }} 页</p>
+          <p v-if="settings?.ocr_language && ocrOverLimit" class="muted">
+            这份 PDF 有 {{ pages }} 页，超出 OCR 页数限制。请先
+            <RouterLink class="text-link" :to="{ name: 'tools', query: { op: 'split', document: id } }">拆分 PDF</RouterLink>，再导入需要识别的产物。
+          </p>
+          <p v-if="settingsError" class="error" role="alert">{{ settingsError }} <button type="button" class="text-link" @click="loadSettings">重试</button></p>
         </div>
-        <div v-if="selectedAction" class="selection-prompt">
-          <div class="section-head"><strong>第 {{ selectedAction.page }} 页选区</strong><button type="button" class="text-link" @click="selectedAction = undefined">清除选区</button></div>
-          <blockquote>{{ selectedAction.text }}</blockquote>
-          <label v-if="selectedAction.action === 'translate'" class="field">翻译目标语言
-            <select v-model="targetLanguage" aria-label="翻译目标语言"><option>中文</option><option>English</option></select>
-          </label>
-          <button class="button primary" type="button" :disabled="!consent || Boolean(activity)" @click="execute(selectedAction.action)">
-            {{ selectedAction.action === 'explain' ? '解释选区' : '翻译选区' }}
-          </button>
-        </div>
-      </template>
-    </form>
+      </details>
+      <div v-if="!indexed && !processing && index" class="assistant-prepare">
+        <p>{{ index.status === 'succeeded' ? '如果这是扫描版 PDF，可使用 OCR 提取文字。' : '提取文档文字后，即可搜索并定位原文。' }}</p>
+        <button v-if="index.status !== 'succeeded'" ref="indexControl" type="button" class="button" :disabled="syncingIndex" @click="loadIndex('POST')">建立索引</button>
+        <button v-else-if="settings?.ocr_language" type="button" class="button" @click="readingStatus && (readingStatus.open = true); ocrControl?.focus()">查看 OCR 选项</button>
+      </div>
+      <p v-if="focusMode === 'translate' && !selectedAction && mode === 'question'" class="assistant-guidance">在 PDF 中选中文字，再点击「翻译」。</p>
+      <p v-if="mode !== 'search' && configError" class="error" role="alert">{{ configError }} <button type="button" class="text-link" @click="loadConfig">重试</button></p>
+      <div v-else-if="mode !== 'search' && config && !config.available" class="assistant-model-link">
+        <RouterLink class="text-link" :to="{ name: 'settings', hash: '#model-service' }">配置 AI 模型 <ArrowUpRight :size="14" /></RouterLink>
+        <button type="button" class="text-link" @click="openMode('search')">使用原文检索</button>
+      </div>
 
-    <section v-if="resultTitle" class="assistant-result" aria-label="文档助手结果">
+      <section v-if="!showResult" class="assistant-start" :aria-label="mode === 'question' ? '阅读任务' : undefined">
+        <template v-if="mode === 'question' && !selectedAction">
+          <h3>深入理解这篇文档</h3>
+          <p>提问、梳理思路，或从原文查找依据。</p>
+          <div class="assistant-prompts">
+            <button type="button" @click="openMode('summary')"><FileText :size="16" /><span>总结这篇文档<small>了解核心观点与贡献</small></span><ArrowUpRight :size="14" /></button>
+            <button type="button" @click="openMode('question', '文档提出了哪些核心方法？请结合原文解释。')"><Sparkles :size="16" /><span>解释核心方法<small>理解关键术语和做法</small></span><ArrowUpRight :size="14" /></button>
+            <button type="button" @click="openMode('search', '实验结果')"><FileSearch :size="16" /><span>查找实验结果<small>定位数据和原文依据</small></span><ArrowUpRight :size="14" /></button>
+            <button type="button" @click="openMode('question', '请梳理文档结构，说明各部分如何展开。')"><BookOpen :size="16" /><span>梳理文档结构<small>掌握章节之间的关系</small></span><ArrowUpRight :size="14" /></button>
+          </div>
+        </template>
+        <template v-else-if="mode === 'search'">
+          <h3>查找文档原文</h3><p>输入关键词，查看匹配片段并跳回对应页。</p>
+        </template>
+        <template v-else-if="mode === 'summary'">
+          <h3>提炼文档要点</h3><p>生成带原文引用的摘要，也可以只总结当前页。</p>
+        </template>
+      </section>
+    <section v-if="showResult" ref="results" class="assistant-result" aria-label="文档助手结果">
       <div class="section-head"><h3>{{ resultTitle }}</h3><span class="status">{{ resultScope }}</span></div>
-      <p v-if="resultQuestion && resultTitle === 'AI 回答'" class="muted">{{ resultQuestion }}</p>
+      <p v-if="resultQuestion && resultTitle === 'AI 回答'" class="assistant-user-message">{{ resultQuestion }}</p>
       <button v-if="savedId" type="button" class="button" :disabled="savingNote || Boolean(activity)" @click="saveNote"><NotebookPen :size="15" /> 保存为笔记</button>
-      <p v-if="coverage && coverage.sent_chunks < coverage.total_chunks && resultTitle === '文档总结'" class="muted">
-        总结抽取了 {{ coverage.sent_chunks }} 个片段，所选范围共 {{ coverage.total_chunks }} 个。
-      </p>
-      <div v-if="activity === 'analysis'" class="assistant-progress">
-        <span role="status">{{ output.length ? '正在生成…' : '正在连接模型…' }}</span>
+      <div v-if="activity" class="assistant-progress">
+        <span role="status">{{ activity === 'search' ? '正在查找原文…' : output.length ? '正在生成…' : '正在连接模型…' }}</span>
         <button class="button" type="button" @click="stop"><Square :size="13" /> 停止</button>
       </div>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>
       <div v-if="output.length" class="assistant-answer markdown-body" v-html="answerHtml" @click="citationClick"></div>
+      <p v-if="coverage && coverage.sent_chunks < coverage.total_chunks && resultMode === 'summary'" class="muted">
+        摘要依据所选范围抽取的 {{ coverage.sent_chunks }} 个原文片段。
+      </p>
       <div v-if="sources.length" class="evidence-list">
         <h3><BookOpen :size="15" /> {{ resultTitle === '原文检索结果' ? '匹配片段' : '原文引用' }}</h3>
         <article v-for="item in sources" :key="item.chunk_id" class="evidence-card">
@@ -345,5 +412,44 @@ onUnmounted(() => {
         :disabled="Boolean(activity)" @click="replay(turn)"><strong>{{ turn.question }}</strong><small>{{ dateLabel(turn.created_at) }}</small></button>
     </details>
 
+    </div>
+    <form v-if="indexed && (mode === 'search' || config?.available)" class="assistant-composer"
+      @submit.prevent="mode === 'search' ? execute('question', true) : mode === 'summary' ? execute('summary') : execute('question')">
+      <div v-if="mode === 'question' && selectedAction" class="selection-prompt">
+        <div class="section-head"><strong>第 {{ selectedAction.page }} 页选区</strong><button type="button" class="text-link" @click="selectedAction = undefined">清除选区</button></div>
+        <blockquote>{{ selectedAction.text }}</blockquote>
+        <label v-if="selectedAction.action === 'translate'" class="field">翻译目标语言
+          <select v-model="targetLanguage" aria-label="翻译目标语言"><option>中文</option><option>English</option></select>
+        </label>
+      </div>
+      <div class="assistant-input">
+        <textarea v-if="mode !== 'summary' && (mode === 'search' || !selectedAction || selectedAction.action === 'question')" ref="questionControl"
+          v-model="question" aria-label="问题或关键词" rows="2" :maxlength="mode === 'question' && selectedAction ? 480 : 1000"
+          :placeholder="mode === 'search' ? '搜索关键词或术语…' : selectedAction ? '你想了解这段原文的什么？' : '关于这篇文档，你想了解什么？'"
+          @keydown.ctrl.enter.prevent="mode === 'search' ? execute('question', true) : execute('question')"
+          @keydown.meta.enter.prevent="mode === 'search' ? execute('question', true) : execute('question')" />
+        <div class="composer-actions">
+          <select v-if="mode !== 'question' || !selectedAction" v-model="scope" aria-label="检索范围">
+            <option value="all">整份文档</option><option value="page">当前页（第 {{ page }} 页）</option>
+          </select>
+          <span v-else class="muted">第 {{ selectedAction.page }} 页</span>
+          <button v-if="mode === 'search'" class="button primary" :disabled="!question.trim() || Boolean(activity)"><FileSearch :size="14" /> 查找原文</button>
+          <button v-else-if="mode === 'summary'" ref="summaryControl" class="button primary" :disabled="!consent || Boolean(activity)"><Sparkles :size="14" /> 总结</button>
+          <button v-else-if="selectedAction && selectedAction.action !== 'question'" ref="selectionControl" type="button" class="button primary"
+            :disabled="!consent || Boolean(activity)" @click="execute(selectedAction.action)">
+            {{ selectedAction.action === 'explain' ? '解释选区' : '翻译选区' }}
+          </button>
+          <button v-else class="button primary" :disabled="!consent || !question.trim() || Boolean(activity)"><Send :size="14" /> 向 AI 提问</button>
+        </div>
+      </div>
+      <details v-if="showConsent" class="assistant-privacy" :open="!consent">
+        <summary>{{ consent ? '本轮发送范围与授权' : '发送前请确认' }}</summary>
+        <label class="consent">
+          <input ref="consentControl" v-model="consent" type="checkbox" />
+          <span>允许将本轮问题、选中文字和引用所需的原文片段发送到 <strong>{{ config?.destination }}</strong>。继续提问时也发送同一范围内最近两轮问答。</span>
+        </label>
+      </details>
+      <p v-else class="composer-hint">在本地检索 · 可跳回原文</p>
+    </form>
   </aside>
 </template>

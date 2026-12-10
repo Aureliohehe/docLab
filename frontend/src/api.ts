@@ -7,6 +7,7 @@ export interface DocumentRecord {
   folder_id: string | null
   tags: string[]
   created_at: string
+  index?: Pick<IndexStatus, 'status' | 'chunk_count' | 'method'> | null
 }
 
 export interface FolderRecord {

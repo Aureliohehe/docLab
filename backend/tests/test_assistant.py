@@ -82,7 +82,12 @@ def test_page_scope_rebuild_and_workspace_isolation(workspace):
         assert client.get("/api/assistant/config").json()["data"] == {"available": False, "destination": None}
         question = {"question": "Reference notes"}
         assert client.post(root + "/evidence", json=question).status_code == 409
+        listing = client.get("/api/documents?include_index=true").json()["data"]
+        assert [(item["id"], item["index"]) for item in listing] == [(identifier, None)]
         assert index_file(client, root)["chunk_count"] == 3
+        listing = client.get("/api/documents?include_index=true").json()["data"]
+        assert listing[0]["index"] == {"status": "succeeded", "chunk_count": 3, "method": "index"}
+        assert "index" not in client.get("/api/documents").json()["data"][0]
         sources = client.post(root + "/evidence", json=question).json()["data"]["sources"]
         assert len(sources) == 1
         assert sources[0]["page_number"] == 2 and "Reference notes" in sources[0]["content"]
@@ -95,6 +100,7 @@ def test_page_scope_rebuild_and_workspace_isolation(workspace):
         assert len(tasks) == 2 and all(task["operation"] == "index" and task["document_id"] == identifier for task in tasks)
         other = TestClient(app)
         other.post("/api/workspace")
+        assert other.get("/api/documents?include_index=true").json()["data"] == []
         assert other.get(root + "/index").status_code == 404
         assert other.post(root + "/index").status_code == 404
         assert other.post(root + "/evidence", json=question).status_code == 404

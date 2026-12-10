@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, ListTree, Languages, Maximize, Minus, NotebookPen, PanelLeft, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, GripHorizontal, Highlighter, Languages, Maximize, MessageCircle, Minus, NotebookPen, PanelLeft, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
+import { useMessage } from 'naive-ui'
 import { AnnotationMode, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import 'pdfjs-dist/web/pdf_viewer.css'
+import '../reader.css'
 import DocumentAssistant from '../components/DocumentAssistant.vue'
-import { api, fileUrl, message, sizeLabel } from '../api'
-import type { DocumentRecord } from '../api'
+import PageThumbnail from '../components/PageThumbnail.vue'
+import { api, fileUrl, json, message } from '../api'
+import type { DocumentRecord, NoteRecord } from '../api'
 import { openPdf } from '../pdf'
 import { readingPosition, rememberReading } from '../reading'
+import { loadReaderMarks, saveReaderMarks } from '../readerMarks'
+import type { PageRect } from '../readerMarks'
 
 const route = useRoute()
+const notify = useMessage()
 const id = String(route.params.id)
 const record = ref<DocumentRecord>()
 const pdf = shallowRef<PDFDocumentProxy>()
@@ -30,21 +36,45 @@ const loading = ref(true)
 const rendering = ref(true)
 const side = ref(true)
 const assistantOpen = ref(false)
+const assistantVisited = ref(false)
+const floating = ref(false)
+const floatPosition = ref<{ x: number; y: number }>()
+const floatWidth = ref(380)
+const floatHeight = ref(620)
+const layoutSize = ref({ width: 0, height: 0 })
+const floatGeometry = computed(() => {
+  const size = layoutSize.value
+  const panelWidth = Math.min(floatWidth.value, Math.max(size.width - 16, 1))
+  const panelHeight = Math.min(floatHeight.value, Math.max(size.height - 16, 1))
+  return {
+    width: panelWidth,
+    height: panelHeight,
+    x: Math.max(8, Math.min(floatPosition.value?.x ?? size.width - panelWidth - 12, size.width - panelWidth - 8)),
+    y: Math.max(8, Math.min(floatPosition.value?.y ?? 12, size.height - panelHeight - 8)),
+  }
+})
+let floatDrag: { mode: 'move' | 'resize'; x: number; y: number; geometry: typeof floatGeometry.value } | undefined
 const assistantToggle = ref<HTMLButtonElement>()
 const outlineToggle = ref<HTMLButtonElement>()
 const assistantFocus = computed(() => typeof route.query.assistant === 'string' ? route.query.assistant : '')
 const layout = ref<HTMLElement>()
-const outlineWidth = ref(195)
-const assistantWidth = ref(323)
-const selected = ref('')
-const selection = ref<{ text: string; page: number; action: 'explain' | 'translate' }>()
+const outlineWidth = ref(238)
+const assistantWidth = ref(380)
+const navigation = ref<'outline' | 'thumbnails' | 'bookmarks'>('outline')
+const marks = ref(loadReaderMarks(id))
+const savedNote = ref<NoteRecord>()
+const savingQuote = ref(false)
+const contextMenu = ref<HTMLElement>()
+const selected = ref<{ text: string; rects: PageRect[]; x: number; y: number; below: boolean }>()
+const selection = ref<{ text: string; page: number; action: 'explain' | 'translate' | 'question' }>()
 let drag: { panel: 'outline' | 'assistant'; start: number; width: number } | undefined
 
 function setWidth(panel: 'outline' | 'assistant', value: number) {
-  const other = panel === 'outline' ? (assistantOpen.value ? assistantWidth.value : 0) : (side.value ? outlineWidth.value : 0)
-  const maximum = Math.max(180, Math.min(panel === 'outline' ? 410 : 490, (layout.value?.clientWidth ?? 1120) - other - 260))
+  const other = panel === 'outline' ? (assistantOpen.value && !floating.value ? assistantWidth.value : 0) : (side.value ? outlineWidth.value : 0)
+  const minimum = panel === 'outline' ? 190 : 300
+  const maximum = Math.max(minimum, Math.min(panel === 'outline' ? 410 : 600, (layout.value?.clientWidth ?? 1120) - other - 260))
   const field = panel === 'outline' ? outlineWidth : assistantWidth
-  field.value = Math.round(Math.min(maximum, Math.max(180, value)))
+  field.value = Math.round(Math.min(maximum, Math.max(minimum, value)))
 }
 
 function startDrag(event: PointerEvent, panel: 'outline' | 'assistant') {
@@ -67,22 +97,194 @@ function resizeKey(event: KeyboardEvent, panel: 'outline' | 'assistant') {
   setWidth(panel, (panel === 'outline' ? outlineWidth.value : assistantWidth.value) + delta)
 }
 
+function startFloatDrag(event: PointerEvent, mode: 'move' | 'resize') {
+  if (event.button !== 0) return
+  floatDrag = { mode, x: event.clientX, y: event.clientY, geometry: floatGeometry.value }
+  const handle = event.currentTarget as HTMLElement
+  handle.setPointerCapture(event.pointerId)
+}
+
+function changeFloat(mode: 'move' | 'resize', geometry: typeof floatGeometry.value, dx: number, dy: number) {
+  if (mode === 'move') {
+    floatPosition.value = {
+      x: Math.max(8, Math.min(geometry.x + dx, layoutSize.value.width - geometry.width - 8)),
+      y: Math.max(8, Math.min(geometry.y + dy, layoutSize.value.height - geometry.height - 8)),
+    }
+  } else {
+    floatPosition.value = { x: geometry.x, y: geometry.y }
+    floatWidth.value = Math.max(300, Math.min(600, geometry.width + dx, layoutSize.value.width - geometry.x - 8))
+    floatHeight.value = Math.max(280, Math.min(geometry.height + dy, layoutSize.value.height - geometry.y - 8))
+  }
+}
+
+function moveFloat(event: PointerEvent) {
+  if (!floatDrag) return
+  changeFloat(floatDrag.mode, floatDrag.geometry, event.clientX - floatDrag.x, event.clientY - floatDrag.y)
+}
+
+function floatKey(event: KeyboardEvent, mode: 'move' | 'resize') {
+  const vectors: Record<string, [number, number]> = { ArrowLeft: [-16, 0], ArrowRight: [16, 0], ArrowUp: [0, -16], ArrowDown: [0, 16] }
+  const delta = vectors[event.key]
+  if (!delta) return
+  event.preventDefault()
+  changeFloat(mode, floatGeometry.value, ...delta)
+}
+
+function toggleFloating() {
+  floating.value = !floating.value
+  if (!floating.value && window.matchMedia('(max-width: 1100px)').matches) side.value = false
+}
+
 function captureSelection() {
   const value = document.getSelection()
   const layer = textContainer.value
-  if (!layer || !value?.anchorNode || !value.focusNode || !layer.contains(value.anchorNode) || !layer.contains(value.focusNode)) {
-    selected.value = ''
+  if (!layout.value || !scrollArea.value || !sheet.value || !layer || !value?.rangeCount || value.isCollapsed ||
+      !layer.contains(value.anchorNode) || !layer.contains(value.focusNode)) {
+    if (!contextMenu.value?.contains(document.activeElement)) selected.value = undefined
     return
   }
-  selected.value = value.toString().trim()
+  const text = value.toString().trim()
+  const range = value.getRangeAt(0)
+  const sheetBounds = sheet.value.getBoundingClientRect()
+  const layoutBounds = layout.value.getBoundingClientRect()
+  const viewport = scrollArea.value.getBoundingClientRect()
+  const lines = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0 &&
+    rect.left >= sheetBounds.left - 1 && rect.right <= sheetBounds.right + 1)
+  const anchor = lines.find((rect) => rect.bottom >= viewport.top && rect.top <= viewport.bottom)
+  if (!text || !anchor) {
+    selected.value = undefined
+    return
+  }
+  const below = anchor.top - viewport.top < 68
+  selected.value = {
+    text, below,
+    rects: lines.slice(0, 180).map((rect) => ({
+      x: (rect.left - sheetBounds.left) / sheetBounds.width, y: (rect.top - sheetBounds.top) / sheetBounds.height,
+      width: rect.width / sheetBounds.width, height: rect.height / sheetBounds.height,
+    })),
+    x: Math.max(8, Math.min(anchor.left - layoutBounds.left, layoutBounds.width - 334)),
+    y: below ? anchor.bottom - layoutBounds.top + 7 : anchor.top - layoutBounds.top - 7,
+  }
 }
 
-function prepareSelection(action: 'explain' | 'translate') {
-  if (!selected.value || selected.value.length > 500) return
-  selection.value = { text: selected.value, page: page.value, action }
+function clearSelection() {
+  selected.value = undefined
+  document.getSelection()?.removeAllRanges()
+}
+
+function prepareSelection(action: 'explain' | 'translate' | 'question') {
+  if (!selected.value || selected.value.text.length > 500) return
+  selection.value = { text: selected.value.text.replace(/\s+/g, ' '), page: page.value, action }
+  clearSelection()
   if (!assistantOpen.value) togglePanel('assistant')
 }
-const bookmarks = ref<{ title: string; depth: number; dest: string | unknown[] | null }[]>([])
+
+function updateMarks(next: typeof marks.value) {
+  try {
+    saveReaderMarks(id, next)
+    marks.value = next
+  } catch { notify.error('浏览器存储空间不足或不可用。') }
+}
+
+function toggleBookmark(number: number) {
+  const list = marks.value.bookmarks
+  updateMarks({ ...marks.value, bookmarks: list.includes(number)
+    ? list.filter((entry) => entry !== number) : [...list, number].sort((a, b) => a - b) })
+}
+
+function highlightSelection() {
+  if (!selected.value) return
+  const { text, rects } = selected.value
+  if (!rects.length || text.length > 500) return
+  updateMarks({ ...marks.value, highlights: [...marks.value.highlights, { id: crypto.randomUUID(), page: page.value, text, rects }] })
+  clearSelection()
+}
+
+async function noteSelection() {
+  if (!selected.value || savingQuote.value || selected.value.text.length > 500) return
+  const { text } = selected.value
+  const number = page.value
+  savingQuote.value = true
+  clearSelection()
+  try {
+    const quote = text.replace(/[\\`*_{}\[\]<>!|]/g, '\\$&').split(/\r?\n/).map((line) => '> ' + line).join('\n')
+    savedNote.value = await api<NoteRecord>('/notes', json('POST', {
+      title: `第 ${number} 页摘录 · ${record.value?.name || 'PDF'}`.slice(0, 120),
+      document_id: id,
+      body: `[第 ${number} 页](/reader/${id}?page=${number})\n\n${quote}`,
+    }))
+  } catch (cause) { notify.error(message(cause)) }
+  finally { savingQuote.value = false }
+}
+
+interface Chapter {
+  id: number
+  title: string
+  depth: number
+  parent?: number
+  hasChildren: boolean
+  page?: number
+}
+const chapters = ref<Chapter[]>([])
+const outlineLoading = ref(true)
+const collapsed = ref(new Set<number>())
+const activeChapter = computed(() => {
+  let best: Chapter | undefined
+  for (const entry of chapters.value) {
+    if (entry.page && entry.page <= page.value && (!best?.page || entry.page >= best.page)) best = entry
+  }
+  return best
+})
+const visibleChapters = computed(() => chapters.value.filter((entry) => {
+  let parent = entry.parent
+  while (parent !== undefined) {
+    if (collapsed.value.has(parent)) return false
+    parent = chapters.value[parent].parent
+  }
+  return true
+}))
+const outlinePanel = ref<HTMLElement>()
+const visibleActiveChapter = computed(() => {
+  let entry = activeChapter.value
+  for (let parent = entry?.parent; parent !== undefined; parent = chapters.value[parent].parent) {
+    if (collapsed.value.has(parent)) entry = chapters.value[parent]
+  }
+  return entry
+})
+
+function toggleChapter(id: number) {
+  if (collapsed.value.has(id)) collapsed.value.delete(id)
+  else collapsed.value.add(id)
+}
+
+watch([navigation, page, side], async ([tab, , opened]) => {
+  if (!opened || tab !== 'thumbnails') return
+  await nextTick()
+  outlinePanel.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+})
+
+function closeReaderMenu(event: FocusEvent) {
+  const menu = event.currentTarget as HTMLDetailsElement
+  if (!menu.contains(event.relatedTarget as Node | null)) menu.open = false
+}
+
+function dismissReaderMenu(event: KeyboardEvent) {
+  const menu = event.currentTarget as HTMLDetailsElement
+  menu.open = false
+  menu.querySelector('summary')?.focus()
+}
+watch([activeChapter, navigation, side], async ([entry, tab, opened], [previous]) => {
+  if (!opened || tab !== 'outline' || !entry) return
+  if (entry.id !== previous?.id) {
+    let parent = entry.parent
+    while (parent !== undefined) {
+      collapsed.value.delete(parent)
+      parent = chapters.value[parent].parent
+    }
+  }
+  await nextTick()
+  outlinePanel.value?.querySelector('[aria-current="location"]')?.scrollIntoView({ block: 'nearest' })
+})
 const outlineError = ref('')
 const query = ref('')
 const hits = ref<{ page: number; before: string; match: string; after: string }[]>([])
@@ -95,12 +297,13 @@ let loadTask: PDFDocumentLoadingTask | undefined
 let activeRender: RenderTask | undefined
 let textLayer: TextLayer | undefined
 let resize: ResizeObserver | undefined
+let resizeFrame = 0
 let renderGeneration = 0
 let searchGeneration = 0
 let closed = false
 
 watch([page, zoom, width], () => { void render() })
-watch(page, (value) => { selected.value = ''; pageInput.value = String(value); scrollArea.value?.scrollTo(0, 0) })
+watch(page, (value) => { clearSelection(); pageInput.value = String(value); scrollArea.value?.scrollTo(0, 0) })
 watch(() => route.query.page, (value) => { if (value && pdf.value) jump(value) })
 watch(assistantFocus, (value) => {
   if (value && !assistantOpen.value) togglePanel('assistant')
@@ -126,16 +329,19 @@ function togglePanel(panel: 'outline' | 'assistant') {
   const narrow = window.matchMedia('(max-width: 1100px)').matches
   if (panel === 'outline') {
     side.value = !side.value
-    if (narrow && side.value) assistantOpen.value = false
+    if (narrow && side.value && !floating.value) assistantOpen.value = false
   } else {
     assistantOpen.value = !assistantOpen.value
-    if (narrow && assistantOpen.value) side.value = false
+    if (assistantOpen.value) {
+      assistantVisited.value = true
+      if (narrow && !floating.value) side.value = false
+    }
   }
 }
 
 function jumpToEvidence(number: number) {
   jump(number)
-  if (window.matchMedia('(max-width: 1100px)').matches) {
+  if (!floating.value && window.matchMedia('(max-width: 1100px)').matches) {
     assistantOpen.value = false
     scrollArea.value?.focus({ preventScroll: true })
   }
@@ -151,18 +357,14 @@ function zoomBy(amount: number) {
   zoom.value = Math.min(2.5, Math.max(0.2, (zoom.value ?? shownZoom.value / 100) + amount))
 }
 
-async function openBookmark(dest: string | unknown[] | null) {
-  if (!dest || !pdf.value) return
-  outlineError.value = ''
+async function resolveChapter(document: PDFDocumentProxy, dest: string | unknown[]) {
   try {
-    const target = typeof dest === 'string' ? await pdf.value.getDestination(dest) : dest
-    if (!target?.length) throw new Error('目录目标缺失')
+    const target = typeof dest === 'string' ? await document.getDestination(dest) : dest
+    if (!target?.length) return undefined
     const reference = target[0]
-    const index = typeof reference === 'number' ? reference : await pdf.value.getPageIndex(reference)
-    jump(index + 1)
-  } catch {
-    outlineError.value = '这条目录无法定位到页面。'
-  }
+    const index = typeof reference === 'number' ? reference : await document.getPageIndex(reference)
+    return index >= 0 && index < document.numPages ? index + 1 : undefined
+  } catch { return undefined }
 }
 
 async function render() {
@@ -284,24 +486,47 @@ onMounted(async () => {
     restorePage()
     loading.value = false
     await nextTick()
-    if (closed || !scrollArea.value) return
-    resize = new ResizeObserver(([entry]) => { width.value = Math.round(entry.contentRect.width) })
-    width.value = scrollArea.value.clientWidth
-    resize.observe(scrollArea.value)
+    const surface = scrollArea.value
+    const workspace = layout.value
+    if (closed || !surface || !workspace) return
+    const measure = () => {
+      width.value = surface.clientWidth
+      const { clientWidth, clientHeight } = workspace
+      if (clientWidth !== layoutSize.value.width || clientHeight !== layoutSize.value.height) {
+        layoutSize.value = { width: clientWidth, height: clientHeight }
+      }
+    }
+    resize = new ResizeObserver(() => {
+      cancelAnimationFrame(resizeFrame)
+      resizeFrame = requestAnimationFrame(measure)
+    })
+    resize.observe(surface)
+    resize.observe(workspace)
+    measure()
     void render()
     try {
       const tree = await opened.getOutline()
       type Item = NonNullable<typeof tree>[number]
-      function append(items: Item[], depth: number) {
+      const entries: { chapter: Chapter; dest: Item['dest'] }[] = []
+      function append(items: Item[], depth: number, parent?: number) {
         for (const item of items) {
-          if (bookmarks.value.length >= 1000) return
-          bookmarks.value.push({ title: item.title, dest: item.dest, depth })
-          if (depth < 12) append(item.items, depth + 1)
+          if (entries.length >= 1000) return
+          const chapter = { id: entries.length, title: item.title, depth, parent, hasChildren: depth < 12 && item.items.length > 0 }
+          entries.push({ chapter, dest: item.dest })
+          if (chapter.hasChildren) append(item.items, depth + 1, chapter.id)
         }
       }
       if (tree && !closed) append(tree, 0)
+      for (let offset = 0; offset < entries.length && !closed; offset += 12) {
+        const group = await Promise.all(entries.slice(offset, offset + 12).map(async ({ chapter, dest }) => ({
+          ...chapter, page: dest ? await resolveChapter(opened, dest) : undefined,
+        })))
+        if (!closed) chapters.value.push(...group)
+      }
     } catch {
       if (!closed) outlineError.value = '无法读取该 PDF 的目录。'
+    } finally {
+      outlineLoading.value = false
     }
   } catch (cause) {
     if (!closed) {
@@ -315,6 +540,7 @@ onUnmounted(() => {
   closed = true
   document.removeEventListener('selectionchange', captureSelection)
   resize?.disconnect()
+  cancelAnimationFrame(resizeFrame)
   activeRender?.cancel()
   textLayer?.cancel()
   void loadTask?.destroy().catch(() => {})
@@ -323,74 +549,163 @@ onUnmounted(() => {
 
 <template>
   <div class="reader">
-    <div class="reader-heading">
-      <RouterLink class="icon-btn" to="/library" aria-label="返回文档库"><ArrowLeft :size="21" /></RouterLink>
-      <div><h1 :title="record?.name">{{ record?.name || '文档阅读器' }}</h1><p v-if="record">{{ record.pages }} 页 · {{ sizeLabel(record.size) }}</p></div>
-      <div v-if="record" class="reader-actions">
-        <RouterLink class="icon-btn" :to="{ name: 'notes', query: { document: id } }" title="文档笔记" aria-label="文档笔记"><NotebookPen :size="19" /></RouterLink>
-        <RouterLink class="button" :to="{ name: 'tools', query: { op: 'extract', document: id } }"><ScanLine :size="16" /> 提取页面</RouterLink>
-        <a class="icon-btn" download :href="fileUrl(id, true)" title="下载原件" aria-label="下载原件"><Download :size="20" /></a>
-      </div>
-    </div>
-    <div v-if="loadingError" class="empty card"><h2>无法打开文档</h2><p role="alert">{{ loadingError }}</p><RouterLink class="button" to="/library">返回文档库</RouterLink></div>
-    <p v-else-if="loading" class="loading" role="status">正在加载 PDF…</p>
-    <div v-else class="reader-frame">
-      <div class="reader-toolbar">
-        <button ref="outlineToggle" class="icon-btn" aria-label="切换目录侧栏" title="切换目录侧栏" :aria-expanded="side" @click="togglePanel('outline')"><PanelLeft :size="18" /></button>
-        <div class="reader-commands">
-          <button class="icon-btn" aria-label="上一页" :disabled="page <= 1" @click="jump(page - 1)"><ChevronLeft :size="19" /></button>
+    <header class="reader-toolbar" aria-label="阅读工具栏">
+      <RouterLink class="icon-btn reader-back" to="/library" title="返回文档库" aria-label="返回文档库"><ArrowLeft :size="18" /></RouterLink>
+      <button v-if="!loading && !loadingError" ref="outlineToggle" class="icon-btn reader-outline-toggle" type="button"
+        aria-label="切换目录侧栏" title="切换目录侧栏" :aria-expanded="side" @click="togglePanel('outline')"><PanelLeft :size="18" /></button>
+      <h1 :title="record?.name">{{ record?.name || '文档阅读器' }}</h1>
+      <template v-if="!loading && !loadingError">
+        <div class="reader-commands reader-paging">
+          <button class="icon-btn" aria-label="上一页" title="上一页" :disabled="page <= 1" @click="jump(page - 1)"><ChevronLeft :size="18" /></button>
           <form class="page-counter" @submit.prevent="jump(pageInput)"><input v-model="pageInput" aria-label="页码" inputmode="numeric" @blur="jump(pageInput)" /><span>/ {{ pages }}</span></form>
-          <button class="icon-btn" aria-label="下一页" :disabled="page >= pages" @click="jump(page + 1)"><ChevronRight :size="19" /></button>
+          <button class="icon-btn" aria-label="下一页" title="下一页" :disabled="page >= pages" @click="jump(page + 1)"><ChevronRight :size="18" /></button>
         </div>
-        <div class="reader-commands">
-          <button class="icon-btn" aria-label="缩小" @click="zoomBy(-0.15)"><Minus :size="18" /></button>
+        <div class="reader-commands reader-zoom">
+          <button class="icon-btn" aria-label="缩小" title="缩小" @click="zoomBy(-0.15)"><Minus :size="16" /></button>
           <span class="zoom-label">{{ shownZoom }}%</span>
-          <button class="icon-btn" aria-label="放大" @click="zoomBy(0.15)"><Plus :size="18" /></button>
-          <button class="icon-btn" aria-label="适应宽度" title="适应宽度" @click="zoom = null"><Maximize :size="17" /></button>
+          <button class="icon-btn" aria-label="放大" title="放大" @click="zoomBy(0.15)"><Plus :size="16" /></button>
+          <button class="icon-btn" aria-label="适应宽度" title="适应宽度" @click="zoom = null"><Maximize :size="16" /></button>
         </div>
-        <button ref="assistantToggle" class="button assistant-toggle" :class="{ selected: assistantOpen }" aria-label="文档助手" :aria-expanded="assistantOpen" @click="togglePanel('assistant')"><Sparkles :size="16" /><span>文档助手</span></button>
-      </div>
-      <div v-if="selected" class="selection-bar">
-        <span>{{ selected.length > 500 ? '请选择最多 500 个字符' : `已选中 ${selected.length} 个字符` }}</span>
-        <button class="button" :disabled="selected.length > 500" @pointerdown.prevent @click="prepareSelection('explain')"><Sparkles :size="14" /> 解释</button>
-        <button class="button" :disabled="selected.length > 500" @pointerdown.prevent @click="prepareSelection('translate')"><Languages :size="14" /> 翻译</button>
-      </div>
-      <div ref="layout" class="reader-layout" :style="{ '--outline-width': `${outlineWidth}px`, '--assistant-width': `${assistantWidth}px` }">
-        <aside v-if="side" class="reader-outline" aria-label="文档目录与搜索" @keydown.esc="closePanel('outline')">
-          <form class="reader-search" @submit.prevent="find">
+        <div class="reader-utilities">
+          <button class="icon-btn reader-save-page" title="书签" :aria-pressed="marks.bookmarks.includes(page)" aria-label="收藏当前页为书签" @click="toggleBookmark(page)"><Bookmark :size="17" :fill="marks.bookmarks.includes(page) ? 'currentColor' : 'none'" /></button>
+          <details class="file-actions reader-menu" @focusout="closeReaderMenu" @keydown.esc.stop.prevent="dismissReaderMenu">
+            <summary class="icon-btn" aria-label="更多阅读操作" title="更多阅读操作"><Ellipsis :size="18" /></summary>
+            <div class="file-action-list">
+              <div class="reader-menu-zoom">
+                <button type="button" @click="zoomBy(-0.15)"><Minus :size="15" /> 缩小</button>
+                <button type="button" @click="zoomBy(0.15)"><Plus :size="15" /> 放大</button>
+                <button type="button" @click="zoom = null"><Maximize :size="15" /> 适应宽度</button>
+              </div>
+              <RouterLink :to="{ name: 'notes', query: { document: id } }"><NotebookPen :size="15" /> 文档笔记</RouterLink>
+              <RouterLink :to="{ name: 'tools', query: { op: 'extract', document: id } }"><ScanLine :size="15" /> 提取页面</RouterLink>
+              <a download :href="fileUrl(id, true)"><Download :size="15" /> 下载原件</a>
+            </div>
+          </details>
+          <button ref="assistantToggle" class="button assistant-toggle" :class="{ selected: assistantOpen }" aria-label="文档助手"
+            title="文档助手" :aria-expanded="assistantOpen" @click="togglePanel('assistant')"><Sparkles :size="16" /><span>文档助手</span></button>
+        </div>
+      </template>
+    </header>
+    <div v-if="loadingError" class="empty reader-error"><h2>无法打开文档</h2><p role="alert">{{ loadingError }}</p><RouterLink class="button" to="/library">返回文档库</RouterLink></div>
+    <p v-else-if="loading" class="loading" role="status">正在加载 PDF…</p>
+    <div v-else ref="layout" class="reader-layout" :style="{ '--outline-width': outlineWidth + 'px', '--assistant-width': assistantWidth + 'px' }">
+      <aside v-if="side" ref="outlinePanel" class="reader-outline" aria-label="文档导航" @keydown.esc.stop="closePanel('outline')">
+        <div class="reader-nav-header">
+          <div class="reader-nav-tabs" role="group" aria-label="文档导航视图">
+            <button type="button" :aria-pressed="navigation === 'outline'" @click="navigation = 'outline'">目录</button>
+            <button type="button" :aria-pressed="navigation === 'thumbnails'" @click="navigation = 'thumbnails'">缩略图</button>
+            <button type="button" :aria-pressed="navigation === 'bookmarks'" @click="navigation = 'bookmarks'">书签</button>
+          </div>
+          <form v-if="navigation === 'outline'" class="reader-search" @submit.prevent="find">
             <input v-model="query" type="search" maxlength="100" aria-label="搜索 PDF 文本" placeholder="搜索文内文本" @input="clearSearch" />
-            <button class="icon-btn" aria-label="开始文内搜索" :disabled="!query.trim()"><Search :size="17" /></button>
+            <button class="icon-btn" aria-label="开始文内搜索" :disabled="!query.trim()"><Search :size="16" /></button>
           </form>
-          <div v-if="searched" class="outline-section" aria-live="polite">
-            <h2>搜索结果</h2>
-            <p v-if="searching" class="muted">正在搜索…</p>
-            <template v-else>
-              <p class="muted">{{ hits.length ? `在 ${hits.length} 页找到结果` : '没有找到匹配文本' }}</p>
-              <p v-if="searchError" class="error">{{ searchError }}</p>
-              <button v-for="hit in hits" :key="hit.page" class="outline-link search-hit" :class="{ 'current-page': page === hit.page }" @click="jump(hit.page)"><strong>第 {{ hit.page }} 页</strong><span>{{ hit.before }}<mark>{{ hit.match }}</mark>{{ hit.after }}</span></button>
+        </div>
+        <div v-if="navigation === 'outline' && searched" class="outline-section" aria-live="polite">
+          <h2>搜索结果</h2>
+          <p v-if="searching" class="muted">正在搜索…</p>
+          <template v-else>
+            <p class="muted">{{ hits.length ? '在 ' + hits.length + ' 页找到结果' : '没有找到匹配文本' }}</p>
+            <p v-if="searchError" class="error">{{ searchError }}</p>
+            <button v-for="hit in hits" :key="hit.page" class="outline-link search-hit" :class="{ 'current-page': page === hit.page }"
+              @click="jump(hit.page)"><strong>第 {{ hit.page }} 页</strong><span>{{ hit.before }}<mark>{{ hit.match }}</mark>{{ hit.after }}</span></button>
+          </template>
+        </div>
+        <div v-else-if="navigation === 'outline'" class="outline-section reader-chapters">
+          <p v-if="outlineError" class="error">{{ outlineError }}</p>
+          <p v-else-if="outlineLoading && !chapters.length" class="muted" role="status">正在读取目录…</p>
+          <p v-else-if="!chapters.length" class="muted">这份 PDF 没有内置目录。</p>
+          <ul v-else class="chapter-list" aria-label="章节目录">
+            <li v-for="entry in visibleChapters" :key="entry.id" class="chapter-row"
+              :class="{ 'chapter-current': visibleActiveChapter?.id === entry.id }" :style="{ '--chapter-depth': Math.min(entry.depth, 7) }">
+              <button v-if="entry.hasChildren" class="chapter-expand" type="button" :aria-expanded="!collapsed.has(entry.id)"
+                :aria-label="(collapsed.has(entry.id) ? '展开 ' : '折叠 ') + entry.title" @click="toggleChapter(entry.id)">
+                <ChevronRight v-if="collapsed.has(entry.id)" :size="14" /><ChevronDown v-else :size="14" />
+              </button>
+              <span v-else class="chapter-spacer"></span>
+              <button class="chapter-title" type="button" :title="entry.title" :disabled="!entry.page"
+                :aria-current="activeChapter?.id === entry.id ? 'location' : undefined" @click="jump(entry.page)">{{ entry.title }}</button>
+            </li>
+          </ul>
+        </div>
+        <ul v-else-if="navigation === 'thumbnails' && pdf" class="thumbnail-list" aria-label="页面缩略图">
+          <li v-for="number in pages" :key="number">
+            <button type="button" :aria-current="page === number ? 'page' : undefined" @click="jump(number)">
+              <PageThumbnail :pdf="pdf" :page="number" /><span>第 {{ number }} 页</span>
+            </button>
+          </li>
+        </ul>
+        <div v-else class="outline-section reader-bookmarks">
+          <button class="button" type="button" @click="toggleBookmark(page)">{{ marks.bookmarks.includes(page) ? '移除当前页书签' : '为当前页添加书签' }}</button>
+          <p v-if="!marks.bookmarks.length" class="muted">还没有页码书签。</p>
+          <div v-for="number in marks.bookmarks" :key="number" class="reader-mark-row">
+            <button type="button" class="outline-link" :aria-current="number === page ? 'page' : undefined" @click="jump(number)">第 {{ number }} 页</button>
+            <button type="button" class="text-link" :aria-label="'移除第 ' + number + ' 页书签'" @click="toggleBookmark(number)">移除</button>
+          </div>
+          <template v-if="marks.highlights.length">
+            <h2>高亮</h2>
+            <div v-for="mark in marks.highlights" :key="mark.id" class="reader-mark-row">
+              <button type="button" class="outline-link reader-highlight-link" :title="mark.text" @click="jump(mark.page)">
+                <small>第 {{ mark.page }} 页</small><span>{{ mark.text }}</span>
+              </button>
+              <button type="button" class="text-link" :aria-label="'移除高亮 ' + mark.text"
+                @click="updateMarks({ ...marks, highlights: marks.highlights.filter((item) => item.id !== mark.id) })">移除</button>
+            </div>
+          </template>
+        </div>
+      </aside>
+      <div v-if="side" class="panel-divider" role="separator" tabindex="0" aria-label="调整目录宽度" aria-orientation="vertical" :aria-valuenow="outlineWidth"
+        @pointerdown="startDrag($event, 'outline')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'outline')"></div>
+      <section ref="scrollArea" class="pdf-surface" aria-label="PDF 页面" tabindex="0" @scroll.passive="selected && captureSelection()" @keydown.esc="selected && clearSelection()">
+        <p v-if="renderError" class="error pdf-message" role="alert">{{ renderError }}</p>
+        <p v-else-if="rendering" class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
+        <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || rendering }">
+          <canvas ref="canvas" :aria-label="'PDF 第 ' + page + ' 页'"></canvas>
+          <div class="reader-highlights" aria-hidden="true">
+            <template v-for="mark in marks.highlights" :key="mark.id">
+              <template v-if="mark.page === page">
+                <span v-for="(rect, index) in mark.rects" :key="index" :style="{
+                  left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%',
+                }"></span>
+              </template>
             </template>
           </div>
-          <div v-else class="outline-section">
-            <h2><ListTree :size="17" /> 文档目录</h2>
-            <p v-if="outlineError" class="error">{{ outlineError }}</p>
-            <p v-else-if="!bookmarks.length" class="muted">这份 PDF 没有内置目录。</p>
-            <button v-for="(entry, index) in bookmarks" :key="index" class="outline-link" :disabled="!entry.dest"
-              :style="{ paddingInlineStart: 10 + Math.min(entry.depth, 6) * 10 + 'px' }" @click="openBookmark(entry.dest)">{{ entry.title }}</button>
-          </div>
-        </aside>
-        <div v-if="side" class="panel-divider" role="separator" tabindex="0" aria-label="调整目录宽度" aria-orientation="vertical" :aria-valuenow="outlineWidth"
-          @pointerdown="startDrag($event, 'outline')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'outline')"></div>
-        <section ref="scrollArea" class="pdf-surface" aria-label="PDF 页面" tabindex="0">
-          <p v-if="renderError" class="error pdf-message" role="alert">{{ renderError }}</p>
-          <p v-else-if="rendering" class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
-          <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || rendering }">
-            <canvas ref="canvas" :aria-label="'PDF 第 ' + page + ' 页'"></canvas>
-            <div ref="textContainer" class="textLayer"></div>
-          </div>
-        </section>
-        <div v-if="assistantOpen" class="panel-divider assistant-divider" role="separator" tabindex="0" aria-label="调整文档助手宽度" aria-orientation="vertical" :aria-valuenow="assistantWidth"
-          @pointerdown="startDrag($event, 'assistant')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'assistant')"></div>
-        <DocumentAssistant v-show="assistantOpen" :id="id" :page="page" :pages="pages" :selection="selection" :focus-mode="assistantFocus" @jump="jumpToEvidence" @keydown.esc="closePanel('assistant')" />
+          <div ref="textContainer" class="textLayer"></div>
+        </div>
+      </section>
+      <div v-if="selected" ref="contextMenu" class="selection-bar" role="group" aria-label="选中文本操作"
+        :class="{ 'selection-below': selected.below }" :style="{ left: selected.x + 'px', top: selected.y + 'px' }"
+        @pointerdown.prevent @keydown.esc.stop="clearSelection(); scrollArea?.focus()">
+        <span v-if="selected.text.length > 500" role="status">请选择最多 500 个字符</span>
+        <template v-else>
+          <button class="button" @click="prepareSelection('explain')"><Sparkles :size="14" /> AI 解释</button>
+          <button class="button" @click="prepareSelection('translate')"><Languages :size="14" /> 翻译</button>
+          <button class="button" @click="highlightSelection"><Highlighter :size="14" /> 高亮</button>
+          <button class="button" :disabled="savingQuote" @click="noteSelection"><NotebookPen :size="14" /> 笔记</button>
+          <button class="button" @click="prepareSelection('question')"><MessageCircle :size="14" /> 提问</button>
+        </template>
+      </div>
+      <div v-if="savedNote" class="reader-note-notice" role="status">
+        摘录已保存 <RouterLink class="text-link" :to="{ name: 'notes', query: { id: savedNote.id, document: id } }">查看笔记</RouterLink>
+        <button class="icon-btn" type="button" aria-label="关闭笔记提示" @click="savedNote = undefined">×</button>
+      </div>
+      <div v-if="assistantOpen && !floating" class="panel-divider assistant-divider" role="separator" tabindex="0" aria-label="调整文档助手宽度"
+        aria-orientation="vertical" :aria-valuenow="assistantWidth" @pointerdown="startDrag($event, 'assistant')"
+        @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'assistant')"></div>
+      <div v-if="assistantVisited" v-show="assistantOpen" class="assistant-dock" :class="{ 'assistant-floating': floating }"
+        :style="floating ? { left: floatGeometry.x + 'px', top: floatGeometry.y + 'px', width: floatGeometry.width + 'px', height: floatGeometry.height + 'px' } : undefined"
+        @keydown.esc.stop="closePanel('assistant')">
+        <DocumentAssistant :id="id" :page="page" :pages="pages" :selection="selection" :focus-mode="assistantFocus" :floating="floating"
+          @jump="jumpToEvidence" @float="toggleFloating" @close="closePanel('assistant')">
+          <template v-if="floating" #handle>
+            <button class="icon-btn float-move" type="button" aria-label="移动文档助手（方向键）" title="拖动文档助手"
+              @pointerdown="startFloatDrag($event, 'move')" @pointermove="moveFloat" @lostpointercapture="floatDrag = undefined"
+              @keydown="floatKey($event, 'move')"><GripHorizontal :size="17" /></button>
+          </template>
+        </DocumentAssistant>
+        <button v-if="floating" class="float-resize" type="button" aria-label="调整悬浮窗大小（方向键）" title="调整悬浮窗大小"
+          @pointerdown="startFloatDrag($event, 'resize')" @pointermove="moveFloat" @lostpointercapture="floatDrag = undefined"
+          @keydown="floatKey($event, 'resize')"></button>
       </div>
     </div>
   </div>

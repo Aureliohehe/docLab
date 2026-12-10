@@ -34,7 +34,7 @@ function search() {
 }
 
 function shortcut(event: KeyboardEvent) {
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !uploading.value) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !uploading.value && route.name !== 'reader') {
     event.preventDefault()
     search()
   }
@@ -88,7 +88,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
           </div>
         </aside>
         <div class="main-shell">
-          <header class="topbar">
+          <header v-if="route.name !== 'reader'" class="topbar">
             <RouterLink class="mobile-brand" to="/" aria-label="DocLab 首页"><BookOpen :size="19" /></RouterLink>
             <span class="mobile-location">{{ current }}</span>
             <div class="top-actions">

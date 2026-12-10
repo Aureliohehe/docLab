@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, json, message, ocrNames, sizeLabel } from '../api'
 import type { WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { dark } from '../theme'
 
 const store = useWorkspace()
+const route = useRoute()
+const modelSection = ref<HTMLElement>()
 const current = ref<WorkspaceSettings>()
 const language = ref('')
 const busy = ref(false)
@@ -14,6 +17,13 @@ const notice = ref('')
 const testing = ref(false)
 const modelError = ref('')
 const modelNotice = ref('')
+
+watch([modelSection, () => route.hash], ([section, hash]) => {
+  if (hash === '#model-service') {
+    section?.scrollIntoView({ block: 'start' })
+    section?.focus({ preventScroll: true })
+  }
+}, { flush: 'post' })
 
 async function load() {
   error.value = ''
@@ -72,7 +82,7 @@ onMounted(load)
         <p class="muted">每次最多识别 {{ current.ocr_max_pages }} 页。</p>
         </div>
       </section>
-      <section class="setting-row"><h2>模型服务</h2>
+      <section id="model-service" ref="modelSection" class="setting-row" tabindex="-1" aria-label="模型服务"><h2>模型服务</h2>
         <div class="setting-content">
           <template v-if="current.model && current.destination">
             <dl class="setting-values"><div><dt>模型</dt><dd>{{ current.model }}</dd></div><div><dt>发送目标</dt><dd>{{ current.destination }}</dd></div></dl>

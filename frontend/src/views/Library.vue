@@ -1,21 +1,35 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, ref } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { Download, FolderOpen, FolderPlus, LayoutGrid, List, Pencil, Search, Star, Trash2, X } from 'lucide-vue-next'
+import { ArrowDownWideNarrow, Clock3, Folder, FolderOpen, FolderPlus, LayoutGrid, Library, List, PanelLeftClose, PanelLeftOpen, Search, Star, Tags, X } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
-import { api, dateLabel, fileUrl, json, message, sizeLabel } from '../api'
+import { api, json, message } from '../api'
 import type { DocumentRecord, FolderRecord } from '../api'
 import { useWorkspace } from '../store'
-import DocumentCover from '../components/DocumentCover.vue'
+import LibraryDocumentRow from '../components/LibraryDocumentRow.vue'
+import { readingPosition } from '../reading'
 
 const store = useWorkspace()
 const route = useRoute()
 const notify = useMessage()
 const upload = inject<() => void>('open-upload')!
 const search = ref('')
-const folder = ref('')
 const tag = ref('')
-const favorites = ref(false)
+const collection = ref('all')
+const folderPrefix = 'folder:'
+const navBreakpoint = window.matchMedia('(min-width: 1000px)')
+const navigationOpen = ref(navBreakpoint.matches)
+const navigationToggle = ref<HTMLButtonElement>()
+const statusError = ref('')
+const refreshingStatus = ref(false)
+let statusTimer: ReturnType<typeof setTimeout> | undefined
+let closed = false
+const collections = [
+  { id: 'all', label: '全部文档', icon: Library },
+  { id: 'recent', label: '最近阅读', icon: Clock3 },
+  { id: 'favorites', label: '我的收藏', icon: Star },
+  { id: 'unfiled', label: '未分类', icon: FolderOpen },
+]
 const order = ref('recent')
 const layout = ref(localStorage.getItem('doclab-library-layout') === 'grid' ? 'grid' : 'list')
 const batch = ref<string[]>([])
@@ -29,16 +43,78 @@ const error = ref('')
 const saving = ref(false)
 const pendingFavorites = ref(new Set<string>())
 const allTags = computed(() => [...new Set(store.documents.flatMap((doc) => doc.tags))].sort())
+const reading = computed(() => new Map(store.documents.map((doc) => [doc.id, readingPosition(doc.id)])))
+const sortedFolders = computed(() => [...store.folders].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true })))
+const collectionName = computed(() => collections.find((item) => item.id === collection.value)?.label
+  ?? store.folders.find((item) => folderPrefix + item.id === collection.value)?.name ?? '全部文档')
 const visible = computed(() => {
   const query = search.value.trim().toLocaleLowerCase()
-  return store.documents.filter((doc) => (!folder.value || doc.folder_id === folder.value)
-    && (!tag.value || doc.tags.includes(tag.value)) && (!favorites.value || doc.favorite)
-    && (!query || [doc.name, ...doc.tags].some((value) => value.toLocaleLowerCase().includes(query))))
-    .sort((a, b) => order.value === 'name' ? a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
-      : order.value === 'pages' ? b.pages - a.pages : b.created_at.localeCompare(a.created_at))
+  const current = collection.value
+  return store.documents.filter((doc) => {
+    if (current === 'favorites' && !doc.favorite) return false
+    if (current === 'unfiled' && doc.folder_id) return false
+    if (current === 'recent' && !reading.value.get(doc.id)?.page) return false
+    if (current.startsWith(folderPrefix) && folderPrefix + doc.folder_id !== current) return false
+    return (!tag.value || doc.tags.includes(tag.value))
+      && (!query || [doc.name, ...doc.tags].some((value) => value.toLocaleLowerCase().includes(query)))
+  }).sort((a, b) => {
+    if (order.value === 'name') return a.name.localeCompare(b.name, 'zh-CN', { numeric: true })
+    if (order.value === 'pages') return b.pages - a.pages
+    if (order.value === 'opened') return (reading.value.get(b.id)?.opened ?? 0) - (reading.value.get(a.id)?.opened ?? 0)
+      || b.created_at.localeCompare(a.created_at)
+    return b.created_at.localeCompare(a.created_at)
+  })
 })
 const checked = computed(() => visible.value.filter((doc) => batch.value.includes(doc.id)))
+const allChecked = computed(() => visible.value.length > 0 && checked.value.length === visible.value.length)
+const partialChecked = computed(() => checked.value.length > 0 && !allChecked.value)
 const dialogTitle = computed(() => ({ folder: '新建文件夹', edit: '编辑文档', move: '批量移动文档', delete: '删除文档' })[dialog.value ?? 'edit'])
+
+function chooseCollection(id: string) {
+  collection.value = id
+  order.value = id === 'recent' ? 'opened' : order.value === 'opened' ? 'recent' : order.value
+  batch.value = []
+  if (!navBreakpoint.matches) {
+    navigationOpen.value = false
+    navigationToggle.value?.focus()
+  }
+}
+
+function syncNavigation(event: MediaQueryListEvent) {
+  navigationOpen.value = event.matches
+}
+
+function selectDocument(id: string, checked: boolean) {
+  batch.value = checked ? [...new Set([...batch.value, id])] : batch.value.filter((item) => item !== id)
+}
+
+function selectVisible(checked: boolean) {
+  const visibleIds = new Set(visible.value.map((doc) => doc.id))
+  const hiddenIds = batch.value.filter((id) => !visibleIds.has(id))
+  batch.value = checked ? [...hiddenIds, ...visibleIds] : hiddenIds
+}
+
+function currentPage(doc: DocumentRecord) {
+  const page = reading.value.get(doc.id)?.page
+  return page && page <= doc.pages ? page : null
+}
+
+async function refreshIndexStates() {
+  if (refreshingStatus.value) return
+  refreshingStatus.value = true
+  clearTimeout(statusTimer)
+  try {
+    await store.refreshDocuments()
+    statusError.value = ''
+  } catch {
+    statusError.value = '无法刷新索引状态。'
+  } finally {
+    refreshingStatus.value = false
+    if (!closed && store.documents.some(({ index }) => index?.status === 'queued' || index?.status === 'running')) {
+      statusTimer = setTimeout(refreshIndexStates, 2000)
+    }
+  }
+}
 
 function changeLayout(value: 'grid' | 'list') {
   layout.value = value
@@ -61,10 +137,18 @@ async function moveSelected() {
 }
 
 onMounted(async () => {
+  navBreakpoint.addEventListener('change', syncNavigation)
+  void refreshIndexStates()
   if (route.query.focus === 'search') {
     await nextTick()
     searchInput.value?.focus()
   }
+})
+
+onUnmounted(() => {
+  closed = true
+  clearTimeout(statusTimer)
+  navBreakpoint.removeEventListener('change', syncNavigation)
 })
 
 function open(kind: typeof dialog.value, doc?: DocumentRecord) {
@@ -121,56 +205,82 @@ async function save() {
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head"><div><h1>文档库</h1></div>
-      <button class="button" @click="open('folder')"><FolderPlus :size="17" /> 新建文件夹</button>
-    </div>
-    <div class="library-filter">
-      <label class="input-icon"><Search :size="17" /><input id="library-search" ref="searchInput" v-model="search" type="search" placeholder="搜索文件名或标签" aria-label="搜索文件名或标签" /></label>
-      <select v-model="folder" aria-label="筛选文件夹"><option value="">所有文件夹</option><option v-for="group in store.folders" :key="group.id" :value="group.id">{{ group.name }}</option></select>
-      <select v-model="tag" aria-label="筛选标签"><option value="">所有标签</option><option v-for="item in allTags" :key="item">{{ item }}</option></select>
-      <button class="button" :class="{ selected: favorites }" :aria-pressed="favorites" @click="favorites = !favorites"><Star :size="16" /> 收藏</button>
-    </div>
-    <div class="library-toolbar">
-      <span class="muted">{{ visible.length }} 份文档</span>
-      <div v-if="checked.length" class="library-batch">
-        <span aria-live="polite">已选 {{ checked.length }} 份</span>
-        <button class="button" @click="open('move')">移动到文件夹</button>
-        <button class="icon-btn" aria-label="清除选择" @click="batch = []"><X :size="16" /></button>
+  <div class="page library-page">
+    <div class="page-head library-heading">
+      <div>
+        <button ref="navigationToggle" type="button" class="icon-btn" aria-controls="library-navigation" :aria-expanded="navigationOpen"
+          :aria-label="navigationOpen ? '收起文档分类' : '展开文档分类'" :title="navigationOpen ? '收起文档分类' : '展开文档分类'" @click="navigationOpen = !navigationOpen">
+          <component :is="navigationOpen ? PanelLeftClose : PanelLeftOpen" :size="18" />
+        </button>
+        <h1>文档库</h1>
       </div>
-      <select v-model="order" aria-label="排序"><option value="recent">最近上传</option><option value="name">按文件名</option><option value="pages">页数从多到少</option></select>
-      <div class="view-switch" role="group" aria-label="文档视图">
-        <button class="icon-btn" aria-label="列表视图" title="列表视图" :aria-pressed="layout === 'list'" @click="changeLayout('list')"><List :size="17" /></button>
-        <button class="icon-btn" aria-label="网格视图" title="网格视图" :aria-pressed="layout === 'grid'" @click="changeLayout('grid')"><LayoutGrid :size="16" /></button>
-      </div>
+      <button class="button" type="button" @click="open('folder')"><FolderPlus :size="16" /> 新建文件夹</button>
     </div>
-    <div class="library-results" :class="layout === 'grid' && visible.length ? 'document-grid' : 'document-list'">
-      <div v-if="visible.length && layout === 'list'" class="list-heading"><span>文件名</span><span>文件大小</span><span>上传时间</span><span>操作</span></div>
-      <div v-if="!visible.length" class="empty">
-        <span class="empty-icon"><FolderOpen :size="25" /></span>
-        <strong>{{ store.documents.length ? '没有符合条件的文档' : '还没有文档' }}</strong>
-        <button v-if="!store.documents.length" class="button primary" @click="upload()">上传第一份 PDF</button>
-        <button v-else class="button" @click="search = ''; folder = ''; tag = ''; favorites = false">清除筛选</button>
-      </div>
-      <div v-for="doc in visible" :key="doc.id" class="list-row">
-        <div class="file-cell">
-          <input v-model="batch" :value="doc.id" type="checkbox" :aria-label="'选择 ' + doc.name" />
-          <RouterLink class="library-cover" :to="{ name: 'reader', params: { id: doc.id } }" :aria-label="`打开 ${doc.name} 的封面`"><DocumentCover :id="doc.id" /></RouterLink>
-          <div class="library-file-info">
-            <RouterLink class="doc-name" :title="doc.name" :to="{ name: 'reader', params: { id: doc.id } }">{{ doc.name }}</RouterLink>
-            <div class="metadata"><span>{{ doc.pages }} 页</span><span v-if="doc.folder_id">{{ store.folders.find((group) => group.id === doc.folder_id)?.name }}</span><button v-for="value in doc.tags" :key="value" class="tag" @click="tag = value">{{ value }}</button></div>
+    <div class="library-browser" :class="{ 'library-nav-open': navigationOpen }">
+      <aside id="library-navigation" v-show="navigationOpen" class="library-navigation">
+        <nav aria-label="文档库分类">
+          <button v-for="item in collections" :key="item.id" type="button" :aria-pressed="collection === item.id" @click="chooseCollection(item.id)">
+            <component :is="item.icon" :size="16" /><span>{{ item.label }}</span>
+          </button>
+          <div v-if="sortedFolders.length" class="library-folder-group">
+            <h2>文件夹</h2>
+            <button v-for="group in sortedFolders" :key="group.id" type="button" :title="group.name"
+              :aria-pressed="collection === folderPrefix + group.id" @click="chooseCollection(folderPrefix + group.id)">
+              <Folder :size="16" /><span>{{ group.name }}</span>
+            </button>
+          </div>
+        </nav>
+      </aside>
+      <section class="library-content" aria-labelledby="library-current">
+        <div class="library-location">
+          <h2 id="library-current" :title="collectionName">{{ collectionName }}</h2><span>{{ visible.length }} 份文档</span>
+        </div>
+        <div class="library-toolbar" aria-label="文档库工具">
+          <label class="input-icon library-search"><Search :size="16" />
+            <input id="library-search" ref="searchInput" v-model="search" type="search" placeholder="搜索文件名或标签" aria-label="搜索文件名或标签" />
+          </label>
+          <div class="library-controls">
+            <label class="library-select" title="筛选标签"><Tags :size="15" /><select v-model="tag" aria-label="筛选标签">
+              <option value="">全部标签</option><option v-for="item in allTags" :key="item">{{ item }}</option>
+            </select></label>
+            <label class="library-select" title="排序"><ArrowDownWideNarrow :size="15" /><select v-model="order" aria-label="排序">
+              <option value="recent">最近上传</option><option value="opened">最近阅读</option><option value="name">按文件名</option><option value="pages">页数从多到少</option>
+            </select></label>
+            <div class="view-switch" role="group" aria-label="文档视图">
+              <button class="icon-btn" type="button" aria-label="列表视图" title="列表视图" :aria-pressed="layout === 'list'" @click="changeLayout('list')"><List :size="17" /></button>
+              <button class="icon-btn" type="button" aria-label="网格视图" title="网格视图" :aria-pressed="layout === 'grid'" @click="changeLayout('grid')"><LayoutGrid :size="16" /></button>
+            </div>
           </div>
         </div>
-        <span class="muted file-size">{{ sizeLabel(doc.size) }}</span>
-        <span class="muted file-date">{{ dateLabel(doc.created_at) }}</span>
-        <div class="row-actions">
-          <button class="icon-btn" :class="{ starred: doc.favorite }" :title="doc.favorite ? '取消收藏' : '收藏'"
-            :aria-label="(doc.favorite ? '取消收藏 ' : '收藏 ') + doc.name" :disabled="pendingFavorites.has(doc.id)" @click="favorite(doc)"><Star :size="17" :fill="doc.favorite ? 'currentColor' : 'none'" /></button>
-          <button class="icon-btn" title="编辑" :aria-label="'编辑 ' + doc.name" @click="open('edit', doc)"><Pencil :size="16" /></button>
-          <a class="icon-btn" title="下载" :aria-label="'下载 ' + doc.name" download :href="fileUrl(doc.id, true)"><Download :size="17" /></a>
-          <button class="icon-btn danger-icon" title="删除" :aria-label="'删除 ' + doc.name" @click="open('delete', doc)"><Trash2 :size="17" /></button>
+        <p v-if="statusError" class="library-status-error" role="status">{{ statusError }} <button type="button" class="text-link" :disabled="refreshingStatus" @click="refreshIndexStates">重试</button></p>
+        <div v-if="visible.length" class="library-results" :class="layout === 'grid' ? 'document-grid' : 'document-list'">
+          <div class="library-selection-bar">
+            <label><input type="checkbox" class="library-checkbox" aria-label="选择当前结果" :checked="allChecked" :indeterminate.prop="partialChecked"
+              @change="selectVisible(($event.target as HTMLInputElement).checked)" />
+              <span v-if="checked.length" aria-live="polite">已选 {{ checked.length }} 份</span>
+              <span v-else>{{ layout === 'list' ? '名称' : '选择当前结果' }}</span>
+            </label>
+            <div v-if="checked.length" class="library-batch">
+              <button type="button" class="button" @click="open('move')">移动到文件夹</button>
+              <button type="button" class="icon-btn" aria-label="清除选择" @click="batch = []"><X :size="16" /></button>
+            </div>
+            <span v-else-if="layout === 'list'" class="library-state-heading">阅读与索引</span>
+          </div>
+          <ul class="library-items" aria-label="文件列表">
+            <LibraryDocumentRow v-for="doc in visible" :key="doc.id" :doc="doc" :page="currentPage(doc)"
+              :checked="batch.includes(doc.id)" :saving-favorite="pendingFavorites.has(doc.id)" :active-tag="tag"
+              @select="selectDocument(doc.id, $event)" @favorite="favorite(doc)" @edit="open('edit', doc)"
+              @remove="open('delete', doc)" @tag="tag = tag === $event ? '' : $event" />
+          </ul>
         </div>
-      </div>
+        <div v-else class="empty library-empty">
+          <span class="empty-icon"><FolderOpen :size="23" /></span>
+          <strong>{{ !store.documents.length ? '还没有文档' : search || tag ? '没有符合条件的文档' : `「${collectionName}」暂无文档` }}</strong>
+          <button v-if="!store.documents.length" class="button primary" type="button" @click="upload()">上传第一份 PDF</button>
+          <button v-else-if="search || tag" class="button" type="button" @click="search = ''; tag = ''">清除筛选</button>
+          <button v-else-if="collection !== 'all'" class="button" type="button" @click="chooseCollection('all')">查看全部文档</button>
+        </div>
+      </section>
     </div>
     <NModal :show="Boolean(dialog)" :mask-closable="!saving" :close-on-esc="!saving" @update:show="!$event && (dialog = null)">
       <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title">

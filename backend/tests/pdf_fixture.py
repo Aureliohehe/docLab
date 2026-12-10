@@ -13,7 +13,7 @@ def write_pdf(path: Path, title: str, pages: int = 3):
         text = headings[index - 1] if index <= len(headings) else f"Reading sample {index}"
         key = f"page-{index}"
         pdf.bookmarkPage(key)
-        pdf.addOutlineEntry(text, key)
+        pdf.addOutlineEntry(text, key, level=1 if index == 2 else 0)
         pdf.setFont("Helvetica-Bold", 23)
         pdf.drawString(70, 748, title)
         pdf.setFont("Helvetica", 14)
