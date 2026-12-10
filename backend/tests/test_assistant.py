@@ -392,7 +392,7 @@ def test_history_context_selection_and_note_survive_reindex(workspace, local_mod
         source_path = "/api/notes/from-answer/" + first["answer_id"]
         note = client.post(source_path).json()["data"]
         assert client.post(source_path).json()["data"]["id"] == note["id"]
-        assert note["origin"] == "assistant" and "文档助手生成" in note["body"]
+        assert note["origin"] == "assistant" and "研究助手生成" in note["body"]
         assert note["sources"][0]["document_id"] == document_id
         assert note["sources"][0]["page"] == 2
         edit = client.patch(f"/api/notes/{note['id']}", json={"title": "My note", "body": "# Edited",

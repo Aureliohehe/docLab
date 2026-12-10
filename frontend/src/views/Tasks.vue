@@ -58,7 +58,7 @@ function refresh() {
 <template>
   <div class="page task-center">
     <div class="page-head task-center-heading">
-      <div><h1>任务记录</h1><p>查看 PDF 处理、文档索引与 OCR 的进度和结果。</p></div>
+      <div><h1>活动</h1><p>查看 PDF 处理、文档索引与 OCR 的进度和结果。</p></div>
     </div>
     <div class="task-center-toolbar" aria-label="任务筛选">
       <label class="input-icon task-search"><Search :size="16" />
@@ -94,7 +94,7 @@ function refresh() {
       <div v-else class="card task-history-empty">
         <strong>{{ filtering ? '没有符合条件的历史任务' : '暂无历史任务' }}</strong>
         <button v-if="filtering" type="button" class="button" @click="clearFilters">清除筛选</button>
-        <RouterLink v-else-if="!active.length" class="button" :to="{ name: 'tools' }">打开文档工具 <ArrowRight :size="15" /></RouterLink>
+        <RouterLink v-else-if="!active.length" class="button" :to="{ name: 'tools' }">打开工具 <ArrowRight :size="15" /></RouterLink>
       </div>
     </section>
     <TaskDetails :selected="selected" @open="open" @close="open()" />

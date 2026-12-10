@@ -42,7 +42,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
     const font = await page.request.get('/pdfjs/standard_fonts/LiberationSans-Bold.ttf')
     expect(font.ok()).toBe(true)
   }
-  await expect(page.getByRole('heading', { name: '文档工作台' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '你的空间' })).toBeVisible()
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await expect(page.getByRole('link', { name: 'course-research.pdf', exact: true })).toBeVisible()
@@ -50,7 +50,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await expect(cover).toHaveAttribute('src', /^data:image\/(webp|png);/)
   expect(await cover.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
   await capture(page, 'workspace')
-  await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '资料库' }).click()
   await page.getByRole('button', { name: '新建文件夹' }).click()
   await page.getByLabel('文件夹名称').fill('课程论文')
   await expect(page.getByLabel('文件夹名称')).toHaveValue('课程论文')
@@ -76,7 +76,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: '证据', exact: true }).click()
   await expect(page.getByRole('combobox', { name: '筛选标签' })).toHaveValue('证据')
   await capture(page, 'library-list')
-  await page.getByRole('navigation', { name: '文档库分类' }).getByRole('button', { name: '我的收藏', exact: true }).click()
+  await page.getByRole('navigation', { name: '资料库分类' }).getByRole('button', { name: '我的收藏', exact: true }).click()
   await page.getByRole('searchbox').fill('证据')
   await page.getByRole('link', { name: 'course-research.pdf', exact: true }).click()
   await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
@@ -103,13 +103,13 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await expect(page.locator('.search-hit mark')).toHaveText('Final conclusion')
   await page.reload()
   await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
-  await page.getByRole('navigation').getByRole('link', { name: '工作台' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '首页' }).click()
   const continueReading = page.getByRole('link', { name: '继续阅读 course-research.pdf' })
   await expect(continueReading).toHaveAccessibleDescription('第 3 / 3 页')
   await continueReading.click()
   await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
-  await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
-  await page.getByRole('navigation', { name: '文档库分类' }).getByRole('button', { name: '最近阅读' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '资料库' }).click()
+  await page.getByRole('navigation', { name: '资料库分类' }).getByRole('button', { name: '最近阅读' }).click()
   await expect(page.getByRole('link', { name: '继续阅读 course-research.pdf，第 3 / 3 页' })).toBeVisible()
   await page.getByRole('link', { name: 'course-research.pdf', exact: true }).click()
   await expect(page.getByLabel('PDF 第 3 页', { exact: true })).toBeVisible()
@@ -122,7 +122,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: /extract.pdf/ }).click()
   expect((await download).suggestedFilename()).toBe('extract.pdf')
-  await page.getByRole('navigation').getByRole('link', { name: '任务记录' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '活动' }).click()
   await expect(page).toHaveURL(/\/tasks(?:\?|$)/)
   const history = page.getByRole('table', { name: '历史任务' })
   await expect(history.getByText('已完成', { exact: true })).toBeVisible()
@@ -139,7 +139,7 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await expect(page.getByRole('heading', { name: '执行记录' })).toBeHidden()
   await page.reload()
   await expect(page.getByRole('link', { name: /extract.pdf/ })).toBeVisible()
-  await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '资料库' }).click()
   await actions.click()
   await page.getByRole('button', { name: '删除文档 course-research.pdf' }).click()
   await page.getByRole('button', { name: '确认删除' }).click()
@@ -153,7 +153,7 @@ test('网格、批量移动、公式预览与模型连接使用真实工作区�
     cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
   })
   await page.goto('/')
-  await page.getByRole('heading', { name: '文档工作台' }).waitFor()
+  await page.getByRole('heading', { name: '你的空间' }).waitFor()
   const data = await page.evaluateHandle((content) => {
     const transfer = new DataTransfer()
     transfer.items.add(new File([Uint8Array.from(content)], 'workspace-grid.pdf', { type: 'application/pdf' }))
@@ -180,15 +180,15 @@ test('网格、批量移动、公式预览与模型连接使用真实工作区�
   await page.getByRole('button', { name: /^向文档提问/ }).click()
   const picker = page.getByRole('dialog', { name: '向文档提问' })
   await expect(picker.getByRole('combobox', { name: '文档' })).toHaveValue(/.+/)
-  await picker.getByRole('button', { name: '打开文档助手' }).click()
+  await picker.getByRole('button', { name: '打开研究助手' }).click()
   await expect(page).toHaveURL(/\/reader\/[^?]+\?assistant=question$/)
-  await expect(page.getByRole('complementary', { name: '文档助手' })).toBeVisible()
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '工作台' }).click()
+  await expect(page.getByRole('complementary', { name: '研究助手' })).toBeVisible()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }).click()
   await expect(page.getByText('未建立索引', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /^文档索引/ }).click()
-  await page.getByRole('dialog', { name: '文档索引' }).getByRole('button', { name: '打开文档助手' }).click()
+  await page.getByRole('dialog', { name: '文档索引' }).getByRole('button', { name: '打开研究助手' }).click()
   await expect(page.getByRole('button', { name: '建立索引' })).toBeFocused()
-  await page.getByRole('navigation').getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '资料库' }).click()
   await page.getByRole('button', { name: '网格视图' }).click()
   await expect(page.locator('.document-grid .document-cover img')).toBeVisible()
   await page.getByRole('button', { name: '新建文件夹' }).click()
@@ -200,7 +200,7 @@ test('网格、批量移动、公式预览与模型连接使用真实工作区�
   await page.getByLabel('文件夹', { exact: true }).selectOption({ label: '阅读研究' })
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByRole('dialog')).toBeHidden()
-  await page.getByRole('navigation', { name: '文档库分类' }).getByRole('button', { name: '阅读研究' }).click()
+  await page.getByRole('navigation', { name: '资料库分类' }).getByRole('button', { name: '阅读研究' }).click()
   await expect(page.getByRole('link', { name: 'workspace-grid.pdf', exact: true })).toBeVisible()
   await capture(page, 'library-grid')
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
@@ -208,12 +208,12 @@ test('网格、批量移动、公式预览与模型连接使用真实工作区�
     name: 'merge-order.pdf', mimeType: 'application/pdf', buffer: readFileSync(pdf),
   })
   await expect(page.getByRole('dialog')).toBeHidden()
-  await page.getByRole('navigation').getByRole('link', { name: '文档工具' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '工具' }).click()
   await expect(page.getByRole('heading', { name: '页面管理' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '格式转换' })).toBeVisible()
   await capture(page, 'tool-center')
   await page.getByRole('link', { name: /^合并 PDF/ }).click()
-  await page.getByRole('button', { name: '从文档库添加' }).click()
+  await page.getByRole('button', { name: '从资料库添加' }).click()
   for (const name of ['workspace-grid.pdf', 'merge-order.pdf']) {
     await page.getByRole('checkbox', { name: '选择 ' + name }).check()
   }
@@ -222,14 +222,19 @@ test('网格、批量移动、公式预览与模型连接使用真实工作区�
   await picked.first().locator('.lucide-grip-vertical').dragTo(picked.last().locator('.lucide-grip-vertical'))
   await expect(picked.first()).toContainText('merge-order.pdf')
   await capture(page, 'tool-merge')
-  await page.getByRole('navigation').getByRole('link', { name: '知识笔记' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '笔记' }).click()
   await page.getByRole('complementary', { name: '笔记列表' }).getByRole('button', { name: '新建笔记' }).click()
   await page.getByLabel('笔记编辑模式').selectOption('split')
-  await page.getByRole('textbox', { name: 'Markdown 正文' }).fill('能量公式 $E=mc^2$\n\n<script>sample</script>')
+  const markdown = page.getByRole('textbox', { name: 'Markdown 正文' })
+  await markdown.click()
+  await expect(markdown).toHaveCSS('outline-width', '1px')
+  await expect(markdown).toHaveCSS('outline-offset', '-1px')
+  await expect(markdown).toHaveCSS('border-top-right-radius', '0px')
+  await markdown.fill('能量公式 $E=mc^2$\n\n<script>sample</script>')
   await expect(page.locator('.markdown-preview .katex')).toBeVisible()
   await expect(page.locator('.markdown-preview script')).toHaveCount(0)
   await page.getByRole('textbox', { name: 'Markdown 正文' }).clear()
-  await page.getByRole('navigation').getByRole('link', { name: '设置' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '偏好设置' }).click()
   await page.route('**/api/settings/model-test', (route) => route.fulfill({
     status: 502, json: { error: { code: 'model_test_failed', message: '测试模型暂时无法连接。' } },
   }), { times: 1 })
@@ -340,20 +345,20 @@ test('全局任务浮层显示实际阶段并在完成后提供后续入口', as
 test('窄屏可导航且没有横向溢出', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '文档工作台' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '你的空间' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.getByRole('link', { name: /拆分 PDF/ }).click()
   await expect(page.getByRole('heading', { name: '拆分 PDF' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
   const toggle = page.getByRole('button', { name: '展开文档分类' })
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await toggle.click()
-  await page.getByRole('navigation', { name: '文档库分类' }).getByRole('button', { name: '最近阅读' }).click()
+  await page.getByRole('navigation', { name: '资料库分类' }).getByRole('button', { name: '最近阅读' }).click()
   await expect(toggle).toBeFocused()
   await expect(page.getByRole('heading', { name: '最近阅读' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '知识笔记' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '笔记' }).click()
   await page.getByRole('button', { name: '展开笔记列表' }).click()
   const notes = page.getByRole('complementary', { name: '笔记列表' })
   await notes.getByRole('button', { name: '新建笔记' }).click()
@@ -380,8 +385,8 @@ test('窄屏阅读器在模型未配置时仍可检索原文', async ({ page }, 
   await openReadingActions(page)
   await expect(page.getByRole('button', { name: '适应宽度', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   await expect(assistant.getByRole('link', { name: '配置 AI 模型' })).toBeVisible()
   await assistant.getByRole('button', { name: '建立索引', exact: true }).click()
   await assistant.getByRole('button', { name: '原文检索', exact: true }).click()
@@ -408,8 +413,8 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await page.getByRole('link', { name: 'assistant-research.pdf', exact: true }).click()
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   await assistant.getByRole('button', { name: '建立索引', exact: true }).click()
   await expect(assistant.getByText('文档已就绪', { exact: true })).toBeVisible({ timeout: 10000 })
   await capture(page, 'reader-overview')
@@ -448,7 +453,7 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await assistant.getByRole('button', { name: '总结', exact: true }).click()
   await expect(assistant.getByRole('heading', { name: '文档总结' })).toBeVisible()
   await expect(assistant.getByText(/证据包含：.*Methods and evidence/)).toBeVisible()
-  await page.getByRole('navigation').getByRole('link', { name: '任务记录' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '活动' }).click()
   await expect(page).toHaveURL(/\/tasks(?:\?|$)/)
   const history = page.getByRole('table', { name: '历史任务' })
   await expect(history.getByRole('rowheader', { name: '文档索引' })).toBeVisible()
@@ -457,7 +462,7 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await expect(page.getByText('索引片段', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '重建索引', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
   await expect(page.getByText('已建立索引', { exact: true })).toBeVisible()
   await expect(page.getByRole('link', { name: '继续阅读 assistant-research.pdf，第 2 / 3 页' })).toBeVisible()
 })
@@ -473,8 +478,8 @@ test('复合问答提示指定页证据不足，并能分别跳到两页引用',
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await page.getByRole('link', { name: 'cross-page-evidence.pdf', exact: true }).click()
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   await assistant.getByRole('button', { name: '建立索引', exact: true }).click()
   await assistant.getByRole('textbox', { name: '问题或关键词' }).fill(
     'How often are the workshop filters inspected and who signed the commissioning report?',
@@ -506,11 +511,11 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await page.getByRole('link', { name: 'knowledge-research.pdf', exact: true }).click()
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   await assistant.getByRole('button', { name: '建立索引', exact: true }).click()
   await expect(assistant.getByText('文档已就绪', { exact: true })).toBeVisible({ timeout: 10000 })
-  const divider = page.getByRole('separator', { name: '调整文档助手宽度' })
+  const divider = page.getByRole('separator', { name: '调整研究助手宽度' })
   const previousWidth = Number(await divider.getAttribute('aria-valuenow'))
   await divider.focus()
   await divider.press('ArrowLeft')
@@ -537,16 +542,16 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await expect(page.locator('.reader-highlights span').first()).toBeVisible()
   await page.getByRole('button', { name: '书签', exact: true }).click()
   await expect(page.getByRole('button', { name: '移除第 2 页书签' })).toBeVisible()
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  await assistant.getByRole('button', { name: '悬浮文档助手' }).click()
-  const moveHandle = assistant.getByRole('button', { name: /移动文档助手/ })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  await assistant.getByRole('button', { name: '悬浮研究助手' }).click()
+  const moveHandle = assistant.getByRole('button', { name: /移动研究助手/ })
   const originalPosition = (await assistant.boundingBox())!
   await moveHandle.press('ArrowLeft')
   expect((await assistant.boundingBox())!.x).toBeLessThan(originalPosition.x)
   const resizeHandle = page.getByRole('button', { name: /调整悬浮窗大小/ })
   await resizeHandle.press('ArrowLeft')
   expect((await assistant.boundingBox())!.width).toBeLessThan(originalPosition.width)
-  await assistant.getByRole('button', { name: '停靠文档助手' }).click()
+  await assistant.getByRole('button', { name: '停靠研究助手' }).click()
   await assistant.getByText('会话历史', { exact: true }).click()
   const history = assistant.getByRole('combobox', { name: '选择会话' })
   await history.selectOption({ label: '将选中文字翻译为 中文' })
@@ -555,12 +560,12 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3')
   await assistant.getByRole('button', { name: '保存为笔记' }).click()
-  await expect(page.getByRole('heading', { name: '知识笔记' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '笔记' })).toBeVisible()
   await expect(page.getByText('包含 AI 生成内容')).toBeVisible()
   await expect(page.getByRole('region', { name: '原文引用' })).toContainText('Reference notes')
   await page.getByLabel('笔记编辑模式').selectOption('source')
   const editor = page.getByRole('textbox', { name: 'Markdown 正文' })
-  await expect(editor).toHaveValue(/文档助手生成/)
+  await expect(editor).toHaveValue(/研究助手生成/)
   await editor.fill(await editor.inputValue() + '\n\n## 我的整理\n\n重读第二页。')
   await expect(page.getByRole('status').filter({ hasText: '已保存' })).toBeVisible()
   await page.reload()
@@ -583,7 +588,7 @@ test('OCR 在页数上限内可用，超限时可跳到预选原件的拆分工�
   await page.route('**/api/settings', (route) => route.fulfill({ json: { data: {
     ocr_language: 'eng', ocr_max_pages: 20,
   } } }))
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   for (const pages of [20, 21]) {
     const name = `ocr-${pages}.pdf`
     const pdf = testInfo.outputPath(name)
@@ -599,12 +604,12 @@ test('OCR 在页数上限内可用，超限时可跳到预选原件的拆分工�
     const picker = page.getByRole('dialog', { name: 'OCR 识别' })
     await expect(picker.getByRole('combobox').getByRole('option', { name: 'ocr-21.pdf' })).toHaveCount(0)
     if (pages === 20) {
-      await picker.getByRole('button', { name: '打开文档助手' }).click()
+      await picker.getByRole('button', { name: '打开研究助手' }).click()
       await expect(assistant.getByRole('button', { name: 'OCR 识别扫描页' })).toBeFocused()
     } else {
       await picker.getByRole('button', { name: '取消' }).click()
       await uploaded.click()
-      await page.getByRole('button', { name: '文档助手', exact: true }).click()
+      await page.getByRole('button', { name: '研究助手', exact: true }).click()
       await assistant.getByText('尚未建立索引', { exact: true }).click()
     }
     await expect(assistant.getByText('英语 · 最多 20 页')).toBeVisible()
@@ -701,14 +706,14 @@ test('设置会保存浏览器与 OCR 偏好，阅读器按新偏好打开', asy
   await expect(page.locator('html')).toHaveAttribute('data-density', 'compact')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.getByRole('region', { name: '存储与数据' }).getByText('0 份文档', { exact: true })).toBeVisible()
-  await expect(page.getByRole('region', { name: '关于 DocLab' }).getByText('v0.1.0', { exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '关于 Noema' }).getByText('v0.1.0', { exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.getByRole('button', { name: '上传 PDF', exact: true }).click()
   await page.getByTestId('pdf-upload').setInputFiles(pdf)
   await expect(page.getByRole('dialog')).toBeHidden()
   await expect(page.getByRole('region', { name: '存储与数据' }).getByText('1 份文档', { exact: true })).toBeVisible()
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '文档库' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
   await page.getByRole('link', { name: 'settings-reading.pdf', exact: true }).click()
   await expect(page.locator('.zoom-label')).toHaveText('125%')
   await page.getByRole('button', { name: '下一页', exact: true }).click()
@@ -729,7 +734,7 @@ test('键盘可打开文档搜索，主要页面通过自动无障碍检查', as
     expect(result.violations.map(({ id, nodes }) => ({ id, elements: nodes.map((node) => node.target) }))).toEqual([])
   }
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '文档工作台' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '你的空间' })).toBeVisible()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('link', { name: '跳到主要内容' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -738,11 +743,14 @@ test('键盘可打开文档搜索，主要页面通过自动无障碍检查', as
   await page.keyboard.press('Control+k')
   await expect(page.getByRole('searchbox', { name: '搜索文件名或标签' })).toBeFocused()
   await audit()
-  await page.getByRole('navigation').getByRole('link', { name: '知识笔记' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '笔记' }).click()
   await page.getByRole('complementary', { name: '笔记列表' }).getByRole('button', { name: '新建笔记' }).click()
-  await expect(page.getByRole('textbox', { name: '笔记正文' })).toBeVisible()
+  const liveEditor = page.getByRole('textbox', { name: '笔记正文' })
+  await page.getByRole('button', { name: '添加标签' }).press('Tab')
+  await expect(liveEditor).toBeFocused()
+  await expect(liveEditor).toHaveCSS('outline-offset', '-1px')
   await audit()
-  await page.getByRole('navigation').getByRole('link', { name: '设置' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: '偏好设置' }).click()
   await expect(page.getByRole('radio', { name: '浅色', exact: true })).toBeVisible()
   await audit()
   await page.getByRole('radio', { name: '深色', exact: true }).check()
@@ -828,7 +836,7 @@ test('新建笔记遇到响应丢失时重试同一篇笔记', async ({ page }) 
   await expect(sidebar.getByRole('link', { name: /恢复后的笔记/ })).toBeVisible()
 })
 
-test('任务记录轮询时保留已完成的 OCR 文本预览与滚动位置', async ({ page }, testInfo) => {
+test('活动轮询时保留已完成的 OCR 文本预览与滚动位置', async ({ page }, testInfo) => {
   const pdf = testInfo.outputPath('ocr-preview.pdf')
   execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'OCR preview research', '16'], {
     cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
@@ -874,7 +882,7 @@ test('任务记录轮询时保留已完成的 OCR 文本预览与滚动位置', 
   expect(previewRequests).toBe(1)
 })
 
-test('从文档库添加弹窗在单选和多选时完整显示文件行', async ({ page }, testInfo) => {
+test('从资料库添加弹窗在单选和多选时完整显示文件行', async ({ page }, testInfo) => {
   const pdf = testInfo.outputPath('picker.pdf')
   execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'Document picker layout'], {
     cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
@@ -895,8 +903,8 @@ test('从文档库添加弹窗在单选和多选时完整显示文件行', async
   ]) {
     await page.setViewportSize({ width, height: 800 })
     await page.goto('/tools?op=' + op)
-    await page.getByRole('button', { name: '从文档库添加' }).click()
-    const picker = page.getByRole('dialog', { name: '从文档库添加' })
+    await page.getByRole('button', { name: '从资料库添加' }).click()
+    const picker = page.getByRole('dialog', { name: '从资料库添加' })
     const list = picker.locator('.tool-picker-list')
     await expect(picker.getByText(names[0], { exact: true })).toBeVisible()
     const layout = await list.evaluate((element) => {
@@ -963,13 +971,13 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
   }
 
   const layouts = [
-    { path: '/', heading: '文档工作台', mode: 'standard', image: 'round2-home' },
-    { path: '/library', heading: '文档库', mode: 'workspace', image: 'round2-library' },
-    { path: '/tools', heading: '文档工具', mode: 'standard', image: 'round2-tools' },
+    { path: '/', heading: '你的空间', mode: 'standard', image: 'round2-home' },
+    { path: '/library', heading: '资料库', mode: 'workspace', image: 'round2-library' },
+    { path: '/tools', heading: '工具', mode: 'standard', image: 'round2-tools' },
     { path: '/tools?op=split', heading: '拆分 PDF', mode: 'workspace' },
-    { path: '/tasks', heading: '任务记录', mode: 'standard', image: 'round2-tasks' },
-    { path: '/notes', heading: '知识笔记', mode: 'workspace', image: 'round2-notes' },
-    { path: '/settings', heading: '设置', mode: 'focused', image: 'round2-settings' },
+    { path: '/tasks', heading: '活动', mode: 'standard', image: 'round2-tasks' },
+    { path: '/notes', heading: '笔记', mode: 'workspace', image: 'round2-notes' },
+    { path: '/settings', heading: '偏好设置', mode: 'focused', image: 'round2-settings' },
   ]
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -1005,7 +1013,7 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/library')
   const files = page.getByRole('region', { name: '文档列表区域' })
-  const nav = page.getByRole('navigation', { name: '文档库分类' })
+  const nav = page.getByRole('navigation', { name: '资料库分类' })
   const toolbar = page.getByRole('searchbox', { name: '搜索文件名或标签' })
   const toggle = page.getByRole('button', { name: '收起文档分类' })
   await expect(nav).toBeVisible()
@@ -1047,15 +1055,15 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
   await expect(page.locator('.pdf-sheet')).not.toHaveClass(/pdf-rendering/)
   expect(await surface.evaluate((element) => element.scrollTop)).toBeGreaterThan(top)
   await page.getByRole('button', { name: '适应宽度', exact: true }).click()
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   await expect(assistant).toBeVisible()
-  await assistant.getByRole('button', { name: '悬浮文档助手' }).click()
+  await assistant.getByRole('button', { name: '悬浮研究助手' }).click()
   await expect(page.locator('.assistant-floating')).toBeVisible()
   const frame = await page.locator('.assistant-floating').boundingBox()
   expect(frame!.x + frame!.width).toBeLessThanOrEqual(1280)
   expect(frame!.y + frame!.height).toBeLessThanOrEqual(720)
-  await assistant.getByRole('button', { name: '停靠文档助手' }).click()
+  await assistant.getByRole('button', { name: '停靠研究助手' }).click()
   await expect(page.locator('.assistant-floating')).toHaveCount(0)
   await capture(page, 'round2-reader')
   expect(errors).toEqual([])
@@ -1119,7 +1127,7 @@ test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page 
   await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
   await expect(page.locator('.smart-illustration img')).toHaveCount(4)
   await expect(page.locator('.recent-cover img')).toBeVisible()
-  const bounds = await page.getByRole('region', { name: '导入文档' }).boundingBox()
+  const bounds = await page.getByRole('region', { name: '让阅读成为思考。' }).boundingBox()
   expect(bounds!.height).toBeLessThan(285)
   await capture(page, 'motion-home')
 
@@ -1131,7 +1139,7 @@ test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page 
   await page.getByRole('button', { name: '收起主导航' }).click()
   await expect(page.getByRole('button', { name: '展开主导航' })).toBeVisible()
   await page.getByRole('button', { name: '展开主导航' }).click()
-  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '文档工具' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '工具' }).click()
   await expect(page.locator('.tool-illustration img')).toHaveCount(7)
   const end = await cdp?.send('Performance.getMetrics')
   if (start && end) {
@@ -1146,13 +1154,28 @@ test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page 
 
   await page.goto(`/reader/${record.id}`)
   await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '文档助手', exact: true }).click()
-  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
   await expect(assistant.locator('.assistant-welcome img')).toBeVisible()
-  await assistant.getByRole('button', { name: '悬浮文档助手' }).click()
+  const visibleFrames = page.evaluate(async () => {
+    function hasInk() {
+      const canvas = document.querySelector<HTMLCanvasElement>('.pdf-sheet canvas')
+      const context = canvas?.getContext('2d')
+      if (!canvas || !context || !canvas.width) return false
+      const row = context.getImageData(0, Math.floor(canvas.height * .06), Math.floor(canvas.width * .85), Math.ceil(canvas.height * .1)).data
+      return row.some((value, i) => i % 4 === 0 && value < 110 && row[i + 3] === 255)
+    }
+    for (let sample = 0; sample < 24; sample++) {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+      if (!hasInk()) return false
+    }
+    return true
+  })
+  await assistant.getByRole('button', { name: '悬浮研究助手' }).click()
   await expect(page.locator('.assistant-floating')).toBeVisible()
+  expect(await visibleFrames).toBe(true)
   await capture(page, 'motion-reader-floating')
-  await assistant.getByRole('button', { name: '停靠文档助手' }).click()
+  await assistant.getByRole('button', { name: '停靠研究助手' }).click()
   await expect(page.locator('.assistant-floating')).toHaveCount(0)
 
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
@@ -1164,4 +1187,60 @@ test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await capture(page, 'motion-home-dark-mobile')
   expect(errors).toEqual([])
+})
+
+test('Noema 品牌、旧阅读位置、真实封面和窄目录兼容', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('noema-reading.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'Noema reading workspace'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.request.post('/api/workspace')
+  const addPdf = async (name: string) => {
+    const upload = await page.request.post('/api/documents', { multipart: {
+      file: { name, mimeType: 'application/pdf', buffer: readFileSync(pdf) },
+    } })
+    expect(upload.status()).toBe(201)
+    return (await upload.json()).data.id as string
+  }
+  const first = await addPdf('Noema 第 2 页阅读记录.pdf')
+  const second = await addPdf('Noema cover request failure.pdf')
+  await page.addInitScript((id) => {
+    localStorage.setItem('doclab-reading-page:' + id, '2')
+    localStorage.setItem('doclab-reading-time:' + id, '1733788800000')
+  }, first)
+  await page.route('**/api/documents/' + second + '/file', (route) => route.abort())
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await expect(page).toHaveTitle('Noema · 智能阅读与知识空间')
+  const brand = page.getByRole('link', { name: 'Noema 首页' })
+  await expect(brand).toHaveCount(1)
+  await expect(brand.locator('.brand-wordmark')).toBeVisible()
+  const favicon = await page.request.get('/noema.svg')
+  expect(favicon.headers()['content-type']).toContain('image/svg+xml')
+  const covers = page.locator('.recent-document')
+  const recent = covers.filter({ hasText: 'Noema 第 2 页阅读记录.pdf' })
+  const broken = covers.filter({ hasText: 'Noema cover request failure.pdf' })
+  await expect(recent.locator('.document-cover img')).toBeVisible()
+  await expect(broken.locator('.cover-unavailable')).toBeVisible()
+  await expect(recent.getByText('第 2 / 3 页')).toBeVisible()
+  await page.unrouteAll()
+  const firstImage = await recent.locator('.document-cover img').getAttribute('src')
+  await recent.getByRole('link', { name: /继续阅读/ }).click()
+  await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeVisible()
+  await expect(brand.locator('.brand-wordmark')).toBeHidden()
+  const outline = page.locator('.reader-outline')
+  const divider = page.getByRole('separator', { name: '调整目录宽度' })
+  await divider.focus()
+  for (let i = 0; i < 5; i++) await divider.press('ArrowLeft')
+  const search = outline.getByRole('searchbox')
+  await expect(search).toBeVisible()
+  await search.fill('Noema')
+  await search.press('Enter')
+  await expect(outline.getByRole('heading', { name: '搜索结果' })).toBeVisible()
+  expect(await outline.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+  await page.goto('/library')
+  await expect(page.locator('.document-cover img').first()).toBeVisible()
+  const paper = page.locator('.library-document').filter({ hasText: 'Noema 第 2 页阅读记录.pdf' }).locator('.document-cover img')
+  await expect(paper).toBeVisible()
+  expect(await paper.getAttribute('src')).not.toBe(firstImage)
 })

@@ -382,7 +382,7 @@ function insertImage(event: Event) {
   <div class="notes-workspace" :style="{ '--notes-width': navWidth + 'px' }">
     <aside v-if="nav" class="notes-nav" aria-label="笔记列表">
       <div class="notes-nav-head">
-        <div><h1>知识笔记</h1><button type="button" class="icon-btn" aria-label="收起笔记列表" title="收起笔记列表" @click="nav = false"><PanelLeft :size="17" /></button></div>
+        <div><h1>笔记</h1><button type="button" class="icon-btn" aria-label="收起笔记列表" title="收起笔记列表" @click="nav = false"><PanelLeft :size="17" /></button></div>
         <button type="button" class="button primary" @click="newNote"><Plus :size="16" /> 新建笔记</button>
       </div>
       <div class="notes-nav-controls">
@@ -421,7 +421,7 @@ function insertImage(event: Event) {
     <section class="notes-writing" aria-label="笔记工作区">
       <header class="notes-toolbar">
         <button v-if="!nav" type="button" class="icon-btn" aria-label="展开笔记列表" title="展开笔记列表" @click="nav = true"><PanelLeft :size="17" /></button>
-        <h1 v-if="!nav && !draft" class="notes-toolbar-title">知识笔记</h1>
+        <h1 v-if="!nav && !draft" class="notes-toolbar-title">笔记</h1>
         <template v-if="draft">
           <label class="notes-mode"><select v-model="mode" aria-label="笔记编辑模式">
             <option value="live">实时编辑</option><option value="source">Markdown 源码</option><option value="split">双栏预览</option>

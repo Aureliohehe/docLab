@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, ArrowUpRight, BookOpen, Database, Download, Ellipsis, FileUp, Languages, MessageSquare, NotebookPen, ScanText, Sparkles, Star, Text } from 'lucide-vue-next'
+import { ArrowRight, ArrowUpRight, BookOpen, Database, Download, Ellipsis, Languages, MessageSquare, NotebookPen, ScanText, Sparkles, Star, Text } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
 import { api, dateLabel, fileUrl, message } from '../api'
 import type { DocumentRecord, IndexStatus, WorkspaceSettings } from '../api'
@@ -113,44 +113,26 @@ function dismissMenu(event: KeyboardEvent) {
 <template>
   <div class="page workspace-home">
     <div class="page-head workspace-heading">
-      <h1>文档工作台</h1>
+      <h1>你的空间</h1>
     </div>
-    <div class="workspace-start">
-      <section class="home-import" aria-labelledby="home-import-title"
-        :class="{ 'drop-active': dragging }" @dragover.prevent="dragging = true" @dragleave="dragLeave" @drop.prevent="drop">
-        <img v-if="importArt" class="import-art" :src="importArt" :srcset="importSources"
-          sizes="(max-width: 520px) 235px, (max-width: 980px) 520px, 420px"
-          width="960" height="640" alt="" fetchpriority="high" decoding="async" />
-        <div class="import-content">
-          <span class="import-mark" aria-hidden="true"><FileUp :size="20" /></span>
-          <h2 id="home-import-title">导入文档</h2>
-          <p>{{ dragging ? '松开即可导入 PDF' : '可将 PDF 拖到这里。单份最多 40 MB、500 页。' }}</p>
-          <button type="button" class="button import-button" @click="upload()">从本地选择 PDF <ArrowRight :size="16" /></button>
+    <section class="home-import" aria-labelledby="home-import-title"
+      :class="{ 'drop-active': dragging }" @dragover.prevent="dragging = true" @dragleave="dragLeave" @drop.prevent="drop">
+      <img v-if="importArt" class="import-art" :src="importArt" :srcset="importSources"
+        sizes="(max-width: 570px) 260px, 435px" width="960" height="640" alt="" fetchpriority="high" decoding="async" />
+      <div class="import-content">
+        <h2 id="home-import-title">让阅读成为思考。</h2>
+        <p>理解复杂的知识，记录属于自己的洞见。</p>
+        <div class="import-actions">
+          <button type="button" class="button import-button" @click="upload()">导入文档 <ArrowRight :size="16" /></button>
+          <RouterLink class="button import-library" to="/library">打开资料库</RouterLink>
         </div>
-      </section>
-
-      <section class="smart-panel" aria-labelledby="smart-title">
-        <h2 id="smart-title">智能文档</h2>
-        <div class="smart-actions">
-          <button type="button" class="smart-action" :disabled="!recent.length" @click="openDocumentPicker('question')">
-            <span class="smart-illustration"><BrandArt kind="understand"><Sparkles :size="20" /></BrandArt></span><span><strong>{{ questionLabel }}</strong><small>{{ model?.available ? '基于文档证据回答' : '在本地索引里查找证据' }}</small></span>
-          </button>
-          <button type="button" class="smart-action" :disabled="!recent.length" @click="openDocumentPicker('index')">
-            <span class="smart-illustration"><BrandArt kind="index"><Database :size="20" /></BrandArt></span><span><strong>文档索引</strong><small>按页提取正文</small></span>
-          </button>
-          <button type="button" class="smart-action" :disabled="!ocrDocuments.length" @click="openDocumentPicker('ocr')">
-            <span class="smart-illustration"><BrandArt kind="scan"><ScanText :size="20" /></BrandArt></span><span><strong>OCR 识别</strong><small>{{ settings?.ocr_language ? `提取扫描文字，最多 ${settings.ocr_max_pages} 页` : '需要服务器 OCR 支持' }}</small></span>
-          </button>
-          <RouterLink class="smart-action" to="/notes">
-            <span class="smart-illustration"><BrandArt kind="notes"><NotebookPen :size="20" /></BrandArt></span><span><strong>知识笔记</strong><small>整理笔记与原文引用</small></span>
-          </RouterLink>
-        </div>
-      </section>
-    </div>
+        <p class="import-limits">{{ dragging ? '松开即可导入 PDF' : '可拖入 PDF · 单份最多 40 MB、500 页' }}</p>
+      </div>
+    </section>
 
     <section class="workspace-files" aria-labelledby="recent-files">
       <div class="workspace-section-head">
-        <h2 id="recent-files">最近文档</h2>
+        <h2 id="recent-files">继续阅读</h2>
         <RouterLink class="text-link" to="/library">全部文档 <ArrowRight :size="14" /></RouterLink>
       </div>
       <div v-if="!recent.length" class="file-empty">
@@ -159,11 +141,11 @@ function dismissMenu(event: KeyboardEvent) {
       <ul v-else class="recent-files">
         <li v-for="doc in recent" :key="doc.id" class="recent-document">
           <div class="recent-file-main">
-            <span class="recent-cover"><DocumentCover :id="doc.id" /></span>
+            <span class="recent-cover"><DocumentCover :id="doc.id" :page="doc.page ?? 1" /></span>
             <div class="recent-file-details">
-              <RouterLink class="doc-name recent-file-link" :to="{ name: 'reader', params: { id: doc.id } }" :title="doc.name">{{ doc.name }}</RouterLink>
+              <RouterLink class="doc-name recent-file-link" :to="{ name: 'reader', params: { id: doc.id } }" :title="doc.name" translate="no">{{ doc.name }}</RouterLink>
               <p class="recent-meta">
-                <span>{{ doc.pages }} 页</span>
+                <span>{{ doc.page ? doc.pages + ' 页' : '尚未阅读 · ' + doc.pages + ' 页' }}</span>
                 <time :datetime="doc.date" :title="doc.opened ? '最近打开时间' : '导入时间'">
                   <span class="recent-date-prefix">{{ doc.opened ? '最近打开 ' : '导入于 ' }}</span>{{ dateLabel(doc.date) }}
                 </time>
@@ -183,7 +165,7 @@ function dismissMenu(event: KeyboardEvent) {
               <summary class="icon-btn" :title="'操作 ' + doc.name" :aria-label="'操作 ' + doc.name"><Ellipsis :size="18" /></summary>
               <div class="file-action-list">
                 <RouterLink :to="{ name: 'reader', params: { id: doc.id } }"><BookOpen :size="15" /> 打开文档</RouterLink>
-                <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'question' } }"><MessageSquare :size="15" /> {{ model?.available ? '文档问答' : '打开文档助手' }}</RouterLink>
+                <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'question' } }"><MessageSquare :size="15" /> {{ model?.available ? '文档问答' : '打开研究助手' }}</RouterLink>
                 <template v-if="model?.available">
                   <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'summary' } }"><Text :size="15" /> 生成摘要</RouterLink>
                   <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'translate' } }"><Languages :size="15" /> 翻译选区</RouterLink>
@@ -197,9 +179,27 @@ function dismissMenu(event: KeyboardEvent) {
       </ul>
     </section>
 
+    <section class="smart-panel" aria-labelledby="smart-title">
+      <h2 id="smart-title">探索与理解</h2>
+      <div class="smart-actions">
+        <button type="button" class="smart-action" :disabled="!recent.length" @click="openDocumentPicker('question')">
+          <span class="smart-illustration"><BrandArt kind="understand"><Sparkles :size="20" /></BrandArt></span><span><strong>{{ questionLabel }}</strong><small>{{ model?.available ? '基于文档证据回答' : '在本地索引里查找证据' }}</small></span>
+        </button>
+        <button type="button" class="smart-action" :disabled="!recent.length" @click="openDocumentPicker('index')">
+          <span class="smart-illustration"><BrandArt kind="index"><Database :size="20" /></BrandArt></span><span><strong>文档索引</strong><small>按页提取正文</small></span>
+        </button>
+        <button type="button" class="smart-action" :disabled="!ocrDocuments.length" @click="openDocumentPicker('ocr')">
+          <span class="smart-illustration"><BrandArt kind="scan"><ScanText :size="20" /></BrandArt></span><span><strong>OCR 识别</strong><small>{{ settings?.ocr_language ? `提取扫描文字，最多 ${settings.ocr_max_pages} 页` : '需要服务器 OCR 支持' }}</small></span>
+        </button>
+        <RouterLink class="smart-action" to="/notes">
+          <span class="smart-illustration"><BrandArt kind="notes"><NotebookPen :size="20" /></BrandArt></span><span><strong>笔记</strong><small>整理笔记与原文引用</small></span>
+        </RouterLink>
+      </div>
+    </section>
+
     <section class="workspace-tools" aria-labelledby="workspace-tools-title">
       <div class="workspace-section-head">
-        <h2 id="workspace-tools-title">PDF 工具</h2>
+        <h2 id="workspace-tools-title">常用工具</h2>
         <RouterLink class="text-link" to="/tools">全部工具 <ArrowRight :size="14" /></RouterLink>
       </div>
       <nav class="command-bar" aria-label="快捷操作">
@@ -229,7 +229,7 @@ function dismissMenu(event: KeyboardEvent) {
         </label>
         <div class="dialog-actions">
           <button type="button" class="button" @click="chooseDocument = false">取消</button>
-          <button type="submit" class="button primary" :disabled="!selectedDocument">打开文档助手</button>
+          <button type="submit" class="button primary" :disabled="!selectedDocument">打开研究助手</button>
         </div>
       </form>
     </NModal>

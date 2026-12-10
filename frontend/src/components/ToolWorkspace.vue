@@ -130,7 +130,7 @@ function move(id: string, index: number) {
 
 function startDrag(event: DragEvent, id: string) {
   if (!event.dataTransfer || !merge.value || locked.value) return
-  event.dataTransfer.setData('text/plain', 'DocLab PDF')
+  event.dataTransfer.setData('text/plain', 'Noema PDF')
   event.dataTransfer.effectAllowed = 'move'
   dragId.value = id
 }
@@ -270,11 +270,11 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
 <template>
   <div class="page tool-workspace">
     <nav class="tool-breadcrumb" aria-label="工具位置">
-      <RouterLink :to="{ name: 'tools' }"><ArrowLeft :size="15" /> 文档工具</RouterLink><ChevronRight :size="13" /><span aria-current="page">{{ tool.name }}</span>
+      <RouterLink :to="{ name: 'tools' }"><ArrowLeft :size="15" /> 工具</RouterLink><ChevronRight :size="13" /><span aria-current="page">{{ tool.name }}</span>
     </nav>
     <div class="page-head tool-page-head">
       <div class="tool-workspace-title"><span class="tool-symbol"><component :is="tool.icon" :size="24" /></span><div><h1>{{ tool.name }}</h1><p>{{ tool.description }}</p></div></div>
-      <RouterLink class="button" :to="{ name: 'tasks' }"><History :size="16" /> 任务记录</RouterLink>
+      <RouterLink class="button" :to="{ name: 'tasks' }"><History :size="16" /> 活动</RouterLink>
     </div>
 
     <form class="tool-workspace-layout" @submit.prevent="run">
@@ -284,7 +284,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
         <section v-else class="tool-input-panel card" aria-labelledby="tool-input-heading">
           <div class="tool-editor-heading">
             <div><h2 id="tool-input-heading">{{ merge ? '源文件与顺序' : '源文档' }}</h2>
-              <p>{{ merge ? '从上到下合并，拖拽文件或使用箭头调整顺序。' : '从本地或文档库添加一份 PDF。' }}</p></div>
+              <p>{{ merge ? '从上到下合并，拖拽文件或使用箭头调整顺序。' : '从本地或资料库添加一份 PDF。' }}</p></div>
             <button v-if="selected.length" class="button" type="button" :disabled="addDisabled" @click="libraryOpen = true"><Plus :size="16" /> {{ merge ? '添加文件' : '更换文件' }}</button>
           </div>
           <TransitionGroup v-if="selected.length" tag="ol" name="tool-order" class="tool-source-list picked-list">
@@ -314,7 +314,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
               <p>{{ uploadStep || (merge ? '支持批量导入，单份 PDF 最大 40 MB。' : '单份 PDF 最大 40 MB、500 页。') }}</p></div>
             <div class="tool-drop-actions">
               <button class="button" type="button" :disabled="addDisabled" @click="filePicker?.click()">选择本地 PDF</button>
-              <button v-if="!selected.length" class="button" type="button" :disabled="addDisabled" @click="libraryOpen = true"><LibraryBig :size="15" /> 从文档库添加</button>
+              <button v-if="!selected.length" class="button" type="button" :disabled="addDisabled" @click="libraryOpen = true"><LibraryBig :size="15" /> 从资料库添加</button>
             </div>
           </div>
           <input ref="filePicker" class="sr-only" type="file" accept="application/pdf,.pdf" :multiple="merge"
@@ -381,7 +381,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
           <RouterLink v-else class="button tool-run" :to="{ name: 'tools' }">返回工具中心</RouterLink>
         </template>
         <button v-if="!showResults && current?.status === 'succeeded'" type="button" class="text-link" @click="showResults = true">查看上次结果</button>
-        <RouterLink v-if="current" class="text-link tool-task-link" :to="{ name: 'tasks', query: { selected: current.id } }">在任务记录中查看 <ArrowUpRight :size="14" /></RouterLink>
+        <RouterLink v-if="current" class="text-link tool-task-link" :to="{ name: 'tasks', query: { selected: current.id } }">在活动中查看 <ArrowUpRight :size="14" /></RouterLink>
       </aside>
     </form>
     <ToolLibraryPicker v-if="libraryOpen" :multiple="merge" :exclude="merge ? documents : []"
@@ -404,13 +404,13 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
       <div class="modal card tool-next-dialog" role="dialog" aria-modal="true" aria-labelledby="tool-next-title">
         <div class="section-head"><h2 id="tool-next-title">选择下一项工具</h2>
           <button type="button" class="icon-btn" aria-label="关闭工具选择" @click="nextDocument = undefined"><X :size="19" /></button></div>
-        <p class="muted">「{{ nextDocument?.name }}」已添加到文档库。</p>
+        <p class="muted">「{{ nextDocument?.name }}」已添加到资料库。</p>
         <div class="tool-next-actions">
           <RouterLink v-for="item in operations" :key="item" class="button" :to="{ name: 'tools', query: { op: item, document: nextDocument?.id } }">
             <component :is="tools[item].icon" :size="15" /> {{ tools[item].name }}
           </RouterLink>
         </div>
-        <RouterLink v-if="nextDocument" class="text-link" :to="{ name: 'reader', params: { id: nextDocument.id } }">在 DocLab 阅读器打开 <ArrowUpRight :size="14" /></RouterLink>
+        <RouterLink v-if="nextDocument" class="text-link" :to="{ name: 'reader', params: { id: nextDocument.id } }">在阅读空间打开 <ArrowUpRight :size="14" /></RouterLink>
       </div>
     </NModal>
   </div>

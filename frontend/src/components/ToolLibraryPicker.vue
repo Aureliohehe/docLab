@@ -26,8 +26,8 @@ function toggle(id: string, checked: boolean) {
 <template>
   <NModal :show="true" @update:show="!$event && emit('close')">
     <div class="modal card tool-picker" role="dialog" aria-modal="true" aria-labelledby="tool-picker-title">
-      <div class="section-head"><h2 id="tool-picker-title">从文档库添加</h2><button type="button" class="icon-btn" aria-label="关闭文件选择" @click="emit('close')"><X :size="19" /></button></div>
-      <label class="input-icon"><Search :size="16" /><input v-model="search" type="search" placeholder="搜索文件名或标签" aria-label="搜索文档库文件" /></label>
+      <div class="section-head"><h2 id="tool-picker-title">从资料库添加</h2><button type="button" class="icon-btn" aria-label="关闭文件选择" @click="emit('close')"><X :size="19" /></button></div>
+      <label class="input-icon"><Search :size="16" /><input v-model="search" type="search" placeholder="搜索文件名或标签" aria-label="搜索资料库文件" /></label>
       <div v-if="candidates.length" class="tool-picker-list">
         <label v-for="doc in candidates" :key="doc.id" class="tool-picker-row" :class="{ 'tool-picker-selected': selection.includes(doc.id) }">
           <input :type="multiple ? 'checkbox' : 'radio'" name="tool-files" :checked="selection.includes(doc.id)"
@@ -36,7 +36,7 @@ function toggle(id: string, checked: boolean) {
           <span><strong :title="doc.name">{{ doc.name }}</strong><small>{{ doc.pages }} 页 · {{ sizeLabel(doc.size) }}</small></span>
         </label>
       </div>
-      <p v-else class="tool-picker-empty muted">{{ search.trim() ? '没有匹配的 PDF。' : store.documents.length ? '没有更多可添加的 PDF。' : '文档库还没有 PDF，可从本地导入。' }}</p>
+      <p v-else class="tool-picker-empty muted">{{ search.trim() ? '没有匹配的 PDF。' : store.documents.length ? '没有更多可添加的 PDF。' : '资料库还没有 PDF，可从本地导入。' }}</p>
       <div class="dialog-actions">
         <span class="muted" role="status">{{ selection.length ? '已选 ' + selection.length + ' 份' : '' }}</span>
         <button class="button" type="button" @click="emit('close')">取消</button>

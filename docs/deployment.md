@@ -1,4 +1,4 @@
-# DocLab 本地部署与备份
+# Noema 本地部署与备份
 
 本发布配置用于单机课程演示和个人工作区。本机绑定地址为 `127.0.0.1`。已有的 HttpOnly 工作区 Cookie 用于识别同一浏览器中的资料。
 
@@ -13,7 +13,7 @@ docker compose ps
 
 访问 <http://127.0.0.1:8080>。可在项目根目录的本地 `.env` 设置 `DOCLAB_PORT`、`DOCLAB_AI_BASE_URL`、`DOCLAB_AI_MODEL`、`DOCLAB_AI_API_KEY` 和 `DOCLAB_AI_ALLOWED_BASE_URLS`。默认使用名为 `workspace` 的 Compose 卷，容器路径为 `/data`。停止或重建服务时应保留卷。镜像包含 Poppler、Tesseract 及英中语言包。后端以非 root 用户和单工作进程启动，部署时自动应用数据库迁移。
 
-若在容器内访问同一主机上的模型，使用容器可以访问的地址并按模型配置要求提供 HTTPS。容器内的 `127.0.0.1` 指向 DocLab 容器自身。
+若在容器内访问同一主机上的模型，使用容器可以访问的地址并按模型配置要求提供 HTTPS。容器内的 `127.0.0.1` 指向 Noema 容器自身。
 
 ## 无 Docker 的生产模式
 

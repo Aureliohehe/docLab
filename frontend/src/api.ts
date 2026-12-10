@@ -57,7 +57,7 @@ async function requestApi(path: string, init?: RequestInit): Promise<Response> {
     return await fetch('/api' + path, init)
   } catch (error) {
     if (init?.signal?.aborted) throw error
-    throw new ApiError('无法连接到 DocLab 服务，请重试。', 'network_error')
+    throw new ApiError('无法连接到 Noema 服务，请重试。', 'network_error')
   }
 }
 

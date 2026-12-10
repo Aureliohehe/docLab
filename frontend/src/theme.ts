@@ -14,6 +14,9 @@ export function toggleTheme() {
 
 watch(dark, (value) => {
   document.documentElement.dataset.theme = value ? 'dark' : 'light'
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    'content', getComputedStyle(document.documentElement).getPropertyValue('--surface').trim(),
+  )
 }, { immediate: true, flush: 'sync' })
 
 watch(density, (value) => {

@@ -25,7 +25,7 @@ def owner(request: Request) -> str:
     key = workspace_key(token)
     with request.app.state.service.sessions() as db:
         if not token or not db.get(Workspace, key):
-            raise Problem(401, "workspace_required", "请重新打开 DocLab 以建立工作区。")
+            raise Problem(401, "workspace_required", "请重新打开 Noema 以建立工作区。")
     return key
 
 

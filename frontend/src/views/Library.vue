@@ -216,13 +216,13 @@ async function save() {
           :aria-label="navigationOpen ? '收起文档分类' : '展开文档分类'" :title="navigationOpen ? '收起文档分类' : '展开文档分类'" @click="navigationOpen = !navigationOpen">
           <component :is="navigationOpen ? PanelLeftClose : PanelLeftOpen" :size="18" />
         </button>
-        <h1>文档库</h1>
+        <h1>资料库</h1>
       </div>
       <button class="button" type="button" @click="open('folder')"><FolderPlus :size="16" /> 新建文件夹</button>
     </div>
     <div class="library-browser" :class="{ 'library-nav-open': navigationOpen }">
       <aside id="library-navigation" v-show="navigationOpen" class="library-navigation">
-        <nav aria-label="文档库分类">
+        <nav aria-label="资料库分类">
           <button v-for="item in collections" :key="item.id" type="button" :aria-pressed="collection === item.id" @click="chooseCollection(item.id)">
             <component :is="item.icon" :size="16" /><span>{{ item.label }}</span>
           </button>
@@ -240,7 +240,7 @@ async function save() {
           <div class="library-location">
             <h2 id="library-current" :title="collectionName">{{ collectionName }}</h2><span>{{ visible.length }} 份文档</span>
           </div>
-          <div class="library-toolbar" aria-label="文档库工具">
+          <div class="library-toolbar" aria-label="资料库工具">
             <label class="input-icon library-search"><Search :size="16" />
               <input id="library-search" ref="searchInput" v-model="search" type="search" placeholder="搜索文件名或标签" aria-label="搜索文件名或标签" />
             </label>
@@ -302,7 +302,7 @@ async function save() {
             <label class="field">文件夹<select v-model="selectedFolder" aria-label="文件夹"><option value="">未分类</option><option v-for="group in store.folders" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
             <label v-if="dialog === 'edit'" class="field">标签<input v-model="tagsText" maxlength="400" placeholder="用逗号分隔多个标签" /></label>
           </template>
-          <p v-if="dialog === 'delete'">将永久删除「{{ selected?.name }}」及其文档库记录。</p>
+          <p v-if="dialog === 'delete'">将永久删除「{{ selected?.name }}」及其资料库记录。</p>
           <p v-if="error" class="error" role="alert">{{ error }}</p>
           <div class="dialog-actions"><button type="button" class="button" :disabled="saving" @click="dialog = null">取消</button><button class="button" :class="dialog === 'delete' ? 'danger' : 'primary'" :disabled="saving">{{ saving ? '正在保存…' : dialog === 'delete' ? '确认删除' : '保存' }}</button></div>
         </form>

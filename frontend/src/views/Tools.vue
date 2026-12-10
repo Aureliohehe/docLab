@@ -13,7 +13,7 @@ const route = useRoute()
 const operation = computed(() => operations.find((item) => item === route.query.op))
 const toolArt: Record<Operation, BrandIllustration> = {
   merge: 'merge', split: 'split', rotate: 'rotate', extract: 'extract',
-  text: 'convert', markdown: 'index', png: 'scan',
+  text: 'index', markdown: 'convert', png: 'scan',
 }
 const groups = [
   { name: '页面管理', items: pageOperations },
@@ -30,8 +30,8 @@ function toolLink(op: Operation) {
   <ToolWorkspace v-if="operation" :key="workspaceKey" :operation="operation" />
   <div v-else class="page tool-center">
     <div class="page-head tool-page-head">
-      <div><h1>文档工具</h1><p>编辑页面、整理文档和转换 PDF 格式。</p></div>
-      <RouterLink class="button" :to="{ name: 'tasks' }"><History :size="16" /> 任务记录</RouterLink>
+      <div><h1>工具</h1><p>编辑页面、整理文档和转换 PDF 格式。</p></div>
+      <RouterLink class="button" :to="{ name: 'tasks' }"><History :size="16" /> 活动</RouterLink>
     </div>
     <section v-for="group in groups" :key="group.name" class="tool-collection" :aria-label="group.name">
       <h2>{{ group.name }}</h2>

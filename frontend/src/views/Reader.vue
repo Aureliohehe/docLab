@@ -23,7 +23,7 @@ const notify = useMessage()
 const id = String(route.params.id)
 const record = ref<DocumentRecord>()
 const pdf = shallowRef<PDFDocumentProxy>()
-const canvas = ref<HTMLCanvasElement>()
+const pixelLayer = ref<HTMLDivElement>()
 const textContainer = ref<HTMLDivElement>()
 const scrollArea = ref<HTMLDivElement>()
 const sheet = ref<HTMLDivElement>()
@@ -322,6 +322,7 @@ let textLayer: TextLayer | undefined
 let resize: ResizeObserver | undefined
 let resizeFrame = 0
 let renderGeneration = 0
+let renderedKey = ''
 let searchGeneration = 0
 let closed = false
 
@@ -408,47 +409,64 @@ async function resolveChapter(document: PDFDocumentProxy, dest: string | unknown
 }
 
 async function render() {
-  if (!pdf.value || !canvas.value || !textContainer.value || !sheet.value) return
+  const documentProxy = pdf.value
+  const pixels = pixelLayer.value
+  const layer = textContainer.value
+  const paper = sheet.value
+  if (!documentProxy || !pixels || !layer || !paper) return
   const generation = ++renderGeneration
   activeRender?.cancel()
-  textLayer?.cancel()
   rendering.value = true
   renderError.value = ''
-  const layer = textContainer.value
-  const element = canvas.value
-  layer.replaceChildren()
   try {
     const target = page.value
-    const pdfPage = await pdf.value.getPage(target)
+    const pdfPage = await documentProxy.getPage(target)
     if (generation !== renderGeneration || closed) return
     const original = pdfPage.getViewport({ scale: 1 })
     const scale = zoom.value ?? Math.min(1.35, Math.max(0.1, (width.value - 48) / original.width))
     const viewport = pdfPage.getViewport({ scale })
     const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / viewport.width, 4096 / viewport.height)
-    const surface = scrollArea.value
-    const previousHeight = sheet.value.offsetHeight
-    const scrollFraction = surface && renderedPage.value === target && previousHeight
-      ? surface.scrollTop / previousHeight : 0
-    shownZoom.value = Math.round(scale * 100)
-    sheet.value.style.width = `${viewport.width}px`
-    sheet.value.style.height = `${viewport.height}px`
-    if (surface && scrollFraction) surface.scrollTop = scrollFraction * viewport.height
-    sheet.value.style.setProperty('--total-scale-factor', String(scale * pdfPage.userUnit))
-    sheet.value.style.setProperty('--scale-round-x', '1px')
-    sheet.value.style.setProperty('--scale-round-y', '1px')
-    element.width = Math.max(1, Math.floor(viewport.width * ratio))
-    element.height = Math.max(1, Math.floor(viewport.height * ratio))
-    const job = pdfPage.render({ canvas: element, viewport, transform: [ratio, 0, 0, ratio, 0, 0], annotationMode: AnnotationMode.DISABLE })
+    const key = `${target}:${viewport.width}:${viewport.height}:${ratio}`
+    if (key === renderedKey) {
+      rendering.value = false
+      return
+    }
+
+    // Keep the current page visible until the replacement frame is complete.
+    const frame = document.createElement('canvas')
+    frame.setAttribute('aria-label', `PDF 第 ${target} 页`)
+    frame.width = Math.max(1, Math.floor(viewport.width * ratio))
+    frame.height = Math.max(1, Math.floor(viewport.height * ratio))
+    const job = pdfPage.render({ canvas: frame, viewport, transform: [ratio, 0, 0, ratio, 0, 0], annotationMode: AnnotationMode.DISABLE })
     activeRender = job
     await job.promise
     if (generation !== renderGeneration || closed) return
+
+    const surface = scrollArea.value
+    const previousHeight = paper.offsetHeight
+    const scrollFraction = surface && renderedPage.value === target && previousHeight
+      ? surface.scrollTop / previousHeight : 0
+    const previous = pixels.firstElementChild as HTMLCanvasElement | null
+    pixels.replaceChildren(frame)
+    if (previous) previous.width = 0
+    shownZoom.value = Math.round(scale * 100)
+    paper.style.width = `${viewport.width}px`
+    paper.style.height = `${viewport.height}px`
+    paper.style.setProperty('--total-scale-factor', String(scale * pdfPage.userUnit))
+    paper.style.setProperty('--scale-round-x', '1px')
+    paper.style.setProperty('--scale-round-y', '1px')
+    if (surface && scrollFraction) surface.scrollTop = scrollFraction * viewport.height
+    renderedKey = key
     renderedPage.value = target
     rendering.value = false
-    textLayer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: layer, viewport })
+    textLayer?.cancel()
+    layer.replaceChildren()
+    const nextLayer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: layer, viewport })
+    textLayer = nextLayer
     try {
-      await textLayer.render()
+      await nextLayer.render()
     } catch {
-      if (generation === renderGeneration) layer.replaceChildren()
+      if (textLayer === nextLayer) layer.replaceChildren()
     }
   } catch {
     if (generation === renderGeneration && !closed) {
@@ -531,6 +549,7 @@ async function loadDocument() {
     loadTask = openPdf(id)
     const opened = await loadTask.promise
     if (closed) return
+    renderedKey = ''
     pdf.value = opened
     restorePage()
     loading.value = false
@@ -606,10 +625,10 @@ onUnmounted(() => {
 <template>
   <div class="reader">
     <header class="reader-toolbar" aria-label="阅读工具栏">
-      <RouterLink class="icon-btn reader-back" to="/library" title="返回文档库" aria-label="返回文档库"><ArrowLeft :size="18" /></RouterLink>
+      <RouterLink class="icon-btn reader-back" to="/library" title="返回资料库" aria-label="返回资料库"><ArrowLeft :size="18" /></RouterLink>
       <button v-if="!loading && !loadingError" ref="outlineToggle" class="icon-btn reader-outline-toggle" type="button"
         aria-label="切换目录侧栏" title="切换目录侧栏" :aria-expanded="side" @click="togglePanel('outline')"><PanelLeft :size="18" /></button>
-      <h1 :title="record?.name">{{ record?.name || '文档阅读器' }}</h1>
+      <h1 :title="record?.name" :translate="record ? 'no' : undefined">{{ record?.name || '阅读空间' }}</h1>
       <template v-if="!loading && !loadingError">
         <div class="reader-commands reader-paging">
           <button class="icon-btn" aria-label="上一页" title="上一页" :disabled="page <= 1" @click="jump(page - 1)"><ChevronLeft :size="18" /></button>
@@ -638,8 +657,8 @@ onUnmounted(() => {
               <a download :href="fileUrl(id, true)"><Download :size="15" /> 下载原件</a>
             </div>
           </details>
-          <button ref="assistantToggle" class="button assistant-toggle" :class="{ selected: assistantOpen }" aria-label="文档助手"
-            title="文档助手" :aria-expanded="assistantOpen" @click="togglePanel('assistant')"><Sparkles :size="16" /><span>文档助手</span></button>
+          <button ref="assistantToggle" class="button assistant-toggle" :class="{ selected: assistantOpen }" aria-label="研究助手"
+            title="研究助手" :aria-expanded="assistantOpen" @click="togglePanel('assistant')"><Sparkles :size="16" /><span>研究助手</span></button>
         </div>
       </template>
     </header>
@@ -648,20 +667,20 @@ onUnmounted(() => {
       <p role="alert">{{ loadingError }}</p>
       <div class="reader-recovery">
         <button type="button" class="button" @click="loadDocument">重新加载 PDF</button>
-        <RouterLink class="button" to="/library">返回文档库</RouterLink>
+        <RouterLink class="button" to="/library">返回资料库</RouterLink>
       </div>
     </div>
     <p v-else-if="loading" class="loading" role="status">正在加载 PDF…</p>
     <div v-else ref="layout" class="reader-layout" :style="{ '--outline-width': outlineWidth + 'px', '--assistant-width': assistantWidth + 'px' }">
       <aside v-if="side" ref="outlinePanel" class="reader-outline" aria-label="文档导航" @keydown.esc.stop="closePanel('outline')">
         <div class="reader-nav-header">
-          <div class="reader-nav-tabs" role="group" aria-label="文档导航视图">
+          <div class="reader-nav-tabs" translate="no" role="group" aria-label="文档导航视图">
             <button type="button" :aria-pressed="navigation === 'outline'" @click="navigation = 'outline'">目录</button>
             <button type="button" :aria-pressed="navigation === 'thumbnails'" @click="navigation = 'thumbnails'">缩略图</button>
             <button type="button" :aria-pressed="navigation === 'bookmarks'" @click="navigation = 'bookmarks'">书签</button>
           </div>
           <form v-if="navigation === 'outline'" class="reader-search" @submit.prevent="find">
-            <input v-model="query" type="search" maxlength="100" aria-label="搜索 PDF 文本" placeholder="搜索文内文本" @input="clearSearch" />
+            <input v-model="query" type="search" maxlength="100" aria-label="搜索 PDF 文本" placeholder="搜索正文" @input="clearSearch" />
             <button class="icon-btn" aria-label="开始文内搜索" :disabled="!query.trim()"><Search :size="16" /></button>
           </form>
         </div>
@@ -687,7 +706,7 @@ onUnmounted(() => {
                 <ChevronRight v-if="collapsed.has(entry.id)" :size="14" /><ChevronDown v-else :size="14" />
               </button>
               <span v-else class="chapter-spacer"></span>
-              <button class="chapter-title" type="button" :title="entry.title" :disabled="!entry.page"
+              <button class="chapter-title" translate="no" type="button" :title="entry.title" :disabled="!entry.page"
                 :aria-current="activeChapter?.id === entry.id ? 'location' : undefined" @click="jump(entry.page)">{{ entry.title }}</button>
             </li>
           </ul>
@@ -724,7 +743,7 @@ onUnmounted(() => {
         <p v-if="renderError" class="error pdf-message" role="alert">{{ renderError }}</p>
         <p v-else-if="rendering && renderedPage !== page" class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
         <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || renderedPage !== page, 'pdf-rendering': rendering }">
-          <canvas ref="canvas" :aria-label="'PDF 第 ' + page + ' 页'"></canvas>
+          <div ref="pixelLayer" class="pdf-pixels"></div>
           <div class="reader-highlights" aria-hidden="true">
             <template v-if="noteSource?.page === page">
               <span v-for="(rect, index) in noteSource.rects" :key="index" class="note-source-highlight"
@@ -757,7 +776,7 @@ onUnmounted(() => {
         摘录已保存 <RouterLink class="text-link" :to="{ name: 'notes', query: { id: savedNote.id, document: id } }">查看笔记</RouterLink>
         <button class="icon-btn" type="button" aria-label="关闭笔记提示" @click="savedNote = undefined">×</button>
       </div>
-      <div v-if="assistantOpen && !floating" class="panel-divider assistant-divider" role="separator" tabindex="0" aria-label="调整文档助手宽度"
+      <div v-if="assistantOpen && !floating" class="panel-divider assistant-divider" role="separator" tabindex="0" aria-label="调整研究助手宽度"
         aria-orientation="vertical" :aria-valuenow="assistantWidth" @pointerdown="startDrag($event, 'assistant')"
         @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'assistant')"></div>
       <Transition name="assistant-panel">
@@ -767,7 +786,7 @@ onUnmounted(() => {
         <DocumentAssistant :id="id" :page="page" :pages="pages" :selection="selection" :focus-mode="assistantFocus" :floating="floating"
           @jump="jumpToEvidence" @float="toggleFloating" @close="closePanel('assistant')">
           <template v-if="floating" #handle>
-            <button class="icon-btn float-move" type="button" aria-label="移动文档助手（方向键）" title="拖动文档助手"
+            <button class="icon-btn float-move" type="button" aria-label="移动研究助手（方向键）" title="拖动研究助手"
               @pointerdown="startFloatDrag($event, 'move')" @pointermove="moveFloat" @lostpointercapture="floatDrag = undefined"
               @keydown="floatKey($event, 'move')"><GripHorizontal :size="17" /></button>
           </template>

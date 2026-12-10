@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, FileSearch, FileText, History, LoaderCircle, MessageCircle, NotebookPen, PanelRight, PictureInPicture2, Plus, RefreshCw, ScanText, Send, Sparkles, Square, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, Copy, FileSearch, FileText, History, LoaderCircle, MessageCircle, NotebookPen, PanelRight, PictureInPicture2, Plus, RefreshCw, ScanText, Send, Sparkles, Square, X } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
 import { api, ApiError, dateLabel, json, message, ocrNames, streamAnalysis } from '../api'
 import type { AnalysisEvent, AnalysisInput, Conversation, Evidence, IndexStatus, NoteRecord, SavedAnswer, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { renderAnswer } from '../markdown'
 import BrandArt from './BrandArt.vue'
+import BrandLogo from './BrandLogo.vue'
 
 const props = defineProps<{ id: string; page: number; pages: number; focusMode?: string; floating: boolean;
   selection?: { text: string; page: number; action: 'explain' | 'translate' | 'question' } }>()
@@ -31,7 +32,11 @@ const ocrControl = ref<HTMLButtonElement>()
 const summaryControl = ref<HTMLButtonElement>()
 const selectionControl = ref<HTMLButtonElement>()
 const readingStatus = ref<HTMLDetailsElement>()
+const transcript = ref<HTMLElement>()
 const results = ref<HTMLElement>()
+const copyFeedback = ref('')
+let followAnswer = false
+let scrollFrame = 0
 const activity = ref<'search' | 'analysis' | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -72,6 +77,35 @@ const canRetry = computed(() => {
 })
 const titles = { question: 'AI 回答', summary: '文档总结', explain: '选区解释', translate: '选区翻译' }
 const answerHtml = computed(() => renderAnswer(output.value))
+
+function resultEnd() {
+  if (!transcript.value || !results.value) return 0
+  return results.value.getBoundingClientRect().bottom - transcript.value.getBoundingClientRect().bottom
+}
+
+function trackScroll() {
+  followAnswer = resultEnd() <= 64
+}
+
+function revealAnswer() {
+  if (!activity.value || !followAnswer || scrollFrame) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    if (followAnswer && transcript.value) transcript.value.scrollTop += Math.max(0, resultEnd() + 8)
+  })
+}
+
+async function copyAnswer() {
+  const text = output.value.map((part) => typeof part === 'string' ? part : `[第 ${part.page_number} 页]`).join('')
+  try {
+    await navigator.clipboard.writeText(text)
+    copyFeedback.value = '已复制回答'
+  } catch {
+    copyFeedback.value = '无法访问剪贴板，请选中文字后复制。'
+  }
+}
+
+watch(answerHtml, revealAnswer, { flush: 'post' })
 
 function citationClick(event: MouseEvent) {
   const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-citation]')
@@ -126,6 +160,7 @@ async function loadHistory() {
 }
 
 function replay(answer: SavedAnswer) {
+  copyFeedback.value = ''
   savedId.value = answer.id
   output.value = answer.parts
   sources.value = [...new Map(answer.parts.flatMap((part) => typeof part === 'string' ? [] : [[part.id, part] as const])).values()]
@@ -271,6 +306,7 @@ async function send(input: AnalysisInput, local: boolean) {
   const destination = config.value?.destination
   const revision = config.value?.revision
   failedRequest.value = undefined
+  copyFeedback.value = ''
   const { mode } = input
   resultScope.value = input.page ? `第 ${input.page} 页` : '整份文档'
   resultTitle.value = local ? '原文检索结果' : titles[mode]
@@ -283,7 +319,11 @@ async function send(input: AnalysisInput, local: boolean) {
   error.value = ''
   coverage.value = undefined
   activity.value = local ? 'search' : 'analysis'
-  void nextTick(() => results.value?.scrollIntoView({ block: 'nearest' }))
+  followAnswer = !local
+  void nextTick(() => {
+    if (local) results.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    else revealAnswer()
+  })
   controller = new AbortController()
   try {
     if (local) {
@@ -324,22 +364,23 @@ onMounted(() => {
 onUnmounted(() => {
   closed = true
   clearTimeout(timer)
+  cancelAnimationFrame(scrollFrame)
   stop()
 })
 </script>
 
 <template>
-  <aside class="assistant-panel" aria-label="文档助手">
+  <aside class="assistant-panel" aria-label="研究助手">
     <header class="assistant-header">
-      <span class="assistant-mark"><Sparkles :size="17" /></span>
-      <h2>文档助手</h2>
+      <BrandLogo symbol />
+      <h2><span translate="no">Noema</span> 研究助手</h2>
       <div class="assistant-window-actions">
         <slot name="handle" />
-        <button type="button" class="icon-btn" :aria-label="floating ? '停靠文档助手' : '悬浮文档助手'"
-          :title="floating ? '停靠文档助手' : '悬浮文档助手'" @click="emit('float')">
+        <button type="button" class="icon-btn" :aria-label="floating ? '停靠研究助手' : '悬浮研究助手'"
+          :title="floating ? '停靠研究助手' : '悬浮研究助手'" @click="emit('float')">
           <PanelRight v-if="floating" :size="17" /><PictureInPicture2 v-else :size="17" />
         </button>
-        <button type="button" class="icon-btn" aria-label="收起文档助手" title="收起文档助手" @click="emit('close')"><X :size="17" /></button>
+        <button type="button" class="icon-btn" aria-label="收起研究助手" title="收起研究助手" @click="emit('close')"><X :size="17" /></button>
       </div>
     </header>
 
@@ -348,7 +389,7 @@ onUnmounted(() => {
         @click="mode = tab.id"><component :is="tab.icon" :size="15" />{{ tab.label }}</button>
     </div>
 
-    <div class="assistant-body">
+    <div ref="transcript" class="assistant-body" @scroll.passive="trackScroll">
       <details ref="readingStatus" class="reading-status">
         <summary>
           <LoaderCircle v-if="processing || !index && syncingIndex" :size="15" class="reading-spinner" />
@@ -382,6 +423,7 @@ onUnmounted(() => {
       <p v-if="focusMode === 'translate' && !selectedAction && mode === 'question'" class="assistant-guidance">在 PDF 中选中文字，再点击「翻译」。</p>
       <p v-if="mode !== 'search' && configError" class="error" role="alert">{{ configError }} <button type="button" class="text-link" @click="loadConfig">重试</button></p>
       <div v-else-if="mode !== 'search' && config && !config.available" class="assistant-model-link">
+        <p>模型服务未配置</p>
         <RouterLink class="text-link" :to="{ name: 'settings', hash: '#model-service' }">配置 AI 模型 <ArrowUpRight :size="14" /></RouterLink>
         <button type="button" class="text-link" @click="openMode('search')">使用原文检索</button>
       </div>
@@ -406,11 +448,12 @@ onUnmounted(() => {
           <h3>提炼文档要点</h3><p>生成带原文引用的摘要，也可以只总结当前页。</p>
         </template>
       </section>
-    <section v-if="showResult" ref="results" class="assistant-result" aria-label="文档助手结果">
+    <section v-if="showResult" ref="results" class="assistant-result" aria-label="研究助手结果">
       <div class="section-head">
         <h3>{{ resultTitle }}</h3>
         <div class="assistant-result-actions">
           <span class="status">{{ resultScope }}</span>
+          <button v-if="output.length && !activity" type="button" class="icon-btn" title="复制回答" aria-label="复制回答" @click="copyAnswer"><Copy :size="15" /></button>
           <button v-if="savedId" type="button" class="button" :disabled="savingNote || Boolean(activity)" @click="saveNote">
             <NotebookPen :size="15" /> {{ savingNote ? '正在保存…' : '保存为笔记' }}
           </button>
@@ -427,6 +470,7 @@ onUnmounted(() => {
       <p v-if="error" class="error" role="alert">
         {{ error }} <button v-if="canRetry" type="button" class="text-link" @click="retryResult">重试本次请求</button>
       </p>
+      <p v-if="copyFeedback" role="status" class="muted">{{ copyFeedback }}</p>
       <p v-if="notice" role="status" class="muted">{{ notice }}</p>
       <div v-if="output.length" class="assistant-answer markdown-body" v-html="answerHtml" @click="citationClick"></div>
       <p v-if="coverage && coverage.sent_chunks < coverage.total_chunks && resultMode === 'summary'" class="muted">
@@ -486,13 +530,16 @@ onUnmounted(() => {
           <button v-else class="button primary" :disabled="!consent || !question.trim() || Boolean(activity)"><Send :size="14" /> 向 AI 提问</button>
         </div>
       </div>
-      <details v-if="showConsent" class="assistant-privacy" :open="!consent">
-        <summary>{{ consent ? '本轮发送范围与授权' : '发送前请确认' }}</summary>
-        <label class="consent">
-          <input ref="consentControl" v-model="consent" type="checkbox" />
-          <span>允许将本轮问题、选中文字和引用所需的原文片段发送到 <strong>{{ config?.destination }}</strong>。继续提问时也发送同一范围内最近两轮问答。</span>
-        </label>
-      </details>
+      <div v-if="showConsent" class="assistant-privacy">
+        <p class="privacy-destination">发送至 <strong :title="config?.destination ?? undefined">{{ config?.destination }}</strong></p>
+        <details :open="!consent">
+          <summary>{{ consent ? '已授权 · 查看范围或撤销' : '发送前确认' }}</summary>
+          <label class="consent">
+            <input ref="consentControl" v-model="consent" type="checkbox" />
+            <span>允许将本轮问题、所选文字和检索范围内的相关原文片段发送到上述服务。继续提问时还会发送同一范围内最近两轮问答。</span>
+          </label>
+        </details>
+      </div>
       <p v-else class="composer-hint">在本地检索 · 可跳回原文</p>
     </form>
   </aside>

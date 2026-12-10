@@ -40,7 +40,7 @@ function remove(event: MouseEvent) {
     <div class="library-file-core">
       <span class="library-cover"><DocumentCover :id="doc.id" /></span>
       <div class="library-file-info">
-        <RouterLink class="doc-name library-file-name" :title="doc.name" :to="reader">{{ doc.name }}</RouterLink>
+        <RouterLink class="doc-name library-file-name" :title="doc.name" translate="no" :to="reader">{{ doc.name }}</RouterLink>
         <div class="library-file-meta">
           <span>PDF · {{ doc.pages }} 页 · {{ sizeLabel(doc.size) }}</span>
           <span v-for="value in doc.tags.slice(0, 2)" :key="value" class="library-tag">

@@ -56,7 +56,7 @@ defineExpose({ submit })
   <NModal v-model:show="open" :mask-closable="!busy" :close-on-esc="!busy" auto-focus>
     <section class="modal card" aria-labelledby="upload-title" role="dialog" aria-modal="true">
       <div class="section-head">
-        <div><h2 id="upload-title">上传 PDF</h2><p>导入到你的本地文档库。</p></div>
+        <div><h2 id="upload-title">上传 PDF</h2><p>导入到你的本地资料库。</p></div>
         <button class="icon-btn" aria-label="关闭上传窗口" :disabled="busy" @click="open = false"><X :size="20" /></button>
       </div>
       <button class="upload-area" :class="{ dragging }" :disabled="busy" @click="input?.click()"

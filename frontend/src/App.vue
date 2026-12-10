@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowUpFromLine, BookOpen, FolderOpen, House, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Wrench } from 'lucide-vue-next'
+import { Activity, ArrowUpFromLine, FolderOpen, House, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Wrench } from 'lucide-vue-next'
 import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
+import BrandLogo from './components/BrandLogo.vue'
 import UploadDialog from './components/UploadDialog.vue'
 import TaskBell from './components/TaskBell.vue'
 import TaskAlerts from './components/TaskAlerts.vue'
@@ -43,14 +44,14 @@ const themeOverrides = computed(() => ({
   },
 }))
 const nav = [
-  { name: 'home', path: '/', label: '工作台', icon: House },
-  { name: 'library', path: '/library', label: '文档库', icon: FolderOpen },
-  { name: 'tools', path: '/tools', label: '文档工具', icon: Wrench },
-  { name: 'tasks', path: '/tasks', label: '任务记录', icon: Activity },
-  { name: 'notes', path: '/notes', label: '知识笔记', icon: NotebookPen },
-  { name: 'settings', path: '/settings', label: '设置', icon: Settings },
+  { name: 'home', path: '/', label: '首页', icon: House },
+  { name: 'library', path: '/library', label: '资料库', icon: FolderOpen },
+  { name: 'notes', path: '/notes', label: '笔记', icon: NotebookPen },
+  { name: 'tools', path: '/tools', label: '工具', icon: Wrench },
+  { name: 'tasks', path: '/tasks', label: '活动', icon: Activity },
+  { name: 'settings', path: '/settings', label: '偏好设置', icon: Settings },
 ]
-const current = computed(() => route.name === 'reader' ? '文档阅读' : nav.find((item) => item.name === route.name)?.label)
+const current = computed(() => nav.find((item) => item.name === route.name)?.label)
 useTaskPolling(() => ready.value && !document.hidden, undefined,
   () => route.name === 'tasks' || store.tasks.some(taskActive) ? 1200 : 4000)
 
@@ -98,13 +99,10 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
       <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
       <div class="shell" :class="{ 'reading-shell': isReader, 'is-workspace': ready && layout === 'workspace', 'nav-compact': isReader || navigation === 'compact' }">
         <aside class="workspace-sidebar">
-          <RouterLink class="brand" to="/" title="DocLab 首页">
-            <span class="brand-mark"><BookOpen :size="21" /></span>
-            <span>DocLab<span class="brand-dot">.</span><small>智能文档工作台</small></span>
-          </RouterLink>
+          <RouterLink class="brand" to="/" aria-label="Noema 首页" title="Noema 首页"><BrandLogo /></RouterLink>
           <nav aria-label="主导航">
             <RouterLink v-for="item in nav" :key="item.name" :to="item.path" :aria-label="item.label" :title="item.label"
-              :class="{ 'nav-current': route.name === item.name || item.name === 'library' && isReader }"
+              :class="{ 'nav-preferences': item.name === 'settings', 'nav-current': route.name === item.name || item.name === 'library' && isReader }"
               :aria-current="route.name === item.name ? 'page' : undefined">
               <component :is="item.icon" :size="16" /> <span>{{ item.label }}</span>
             </RouterLink>
@@ -125,7 +123,6 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
         <div class="main-shell">
           <header v-if="!isReader" class="topbar">
             <div class="topbar-inner">
-              <RouterLink class="mobile-brand" to="/" aria-label="DocLab 首页"><BookOpen :size="19" /></RouterLink>
               <span class="mobile-location">{{ current }}</span>
               <div class="top-actions">
                 <button class="search-trigger" aria-label="搜索文档 ⌘ / Ctrl K" aria-keyshortcuts="Control+K Meta+K" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
@@ -144,9 +141,9 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
               </Transition>
             </RouterView>
             <div v-else-if="error" class="empty card">
-              <h1>无法打开工作区</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>
+              <h1>无法打开 Noema</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>
             </div>
-            <p v-else class="loading" role="status">正在开启工作区…</p>
+            <p v-else class="loading" role="status">正在打开 Noema…</p>
           </main>
         </div>
       </div>

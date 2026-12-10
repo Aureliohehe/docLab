@@ -45,7 +45,7 @@ watch(() => store.tasks.slice(), (tasks) => {
       canRetry ? h('button', { type: 'button', class: 'text-link', onClick: () => retry(task.id) }, '重试') : null,
       succeeded && result ? h(RouterLink, { to: result, class: 'text-link' }, () => '查看结果') : null,
       succeeded && !result && task.document_id && store.documents.some(({ id }) => id === task.document_id)
-        ? h(RouterLink, { to: { name: 'reader', params: { id: task.document_id }, query: { assistant: 'question' } }, class: 'text-link' }, () => '打开文档助手') : null,
+        ? h(RouterLink, { to: { name: 'reader', params: { id: task.document_id }, query: { assistant: 'question' } }, class: 'text-link' }, () => '打开研究助手') : null,
       succeeded && first && task.artifacts.length === 1 ? h('a', { href: artifactUrl(first.id), download: '', class: 'text-link' }, '下载文件') : null,
     ]
     const render = () => h('div', { class: 'task-toast' }, [

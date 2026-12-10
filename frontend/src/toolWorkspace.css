@@ -3,11 +3,11 @@
 .tool-collection + .tool-collection { margin-top: var(--space-32); }
 .tool-collection h2 { margin-bottom: var(--space-12); }
 .tool-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-12); }
-.tool-card { display: grid; grid-template-rows: 56px auto; align-content: start; min-height: 136px; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); }
+.tool-card { display: grid; grid-template-rows: 76px auto; align-content: start; min-height: 136px; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); }
 .tool-card:is(:hover, :focus-visible) { border-color: var(--focus); background: var(--paper); box-shadow: var(--shadow-raised); }
 .tool-card-top { display: flex; justify-content: space-between; align-items: flex-start; color: var(--muted); }
-.tool-illustration { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: var(--radius-card); background: var(--document-preview); color: var(--focus); }
-.tool-illustration .brand-art { width: 54px; height: 54px; }
+.tool-illustration { display: grid; place-items: center; flex: none; width: 80px; height: 76px; border-radius: var(--radius-card); background: radial-gradient(var(--panel-raised), var(--document-preview)); color: var(--focus); }
+.tool-illustration .brand-art { width: 76px; height: 76px; }
 .tool-card:hover .tool-card-top { color: var(--focus); }
 .tool-symbol { display: inline-grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--focus); }
 .tool-card h3 { margin: 0; font-size: 15px; font-weight: 600; }

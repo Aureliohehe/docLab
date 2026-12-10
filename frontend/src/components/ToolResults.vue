@@ -83,7 +83,7 @@ async function copyPreview() {
           @click="emit('continue', file)">{{ importing ? '正在导入…' : '继续处理' }} <ArrowRight :size="15" /></button>
         <template v-if="!embedded">
           <p v-if="file.size > MAX_FILE_BYTES" class="muted">超过 40 MB 的产物可打开和下载。继续处理需要先减小文件。</p>
-          <p v-else class="muted">继续处理会将这份 PDF 导入文档库。</p>
+          <p v-else class="muted">继续处理会将这份 PDF 导入资料库。</p>
         </template>
       </div>
       <div v-else class="tool-result-preview">

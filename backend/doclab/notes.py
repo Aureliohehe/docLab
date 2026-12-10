@@ -185,7 +185,7 @@ def save_as_note(answer_id: str, request: Request, key: str = Depends(owner), db
         citations = {part["id"]: part for part in answer.parts if isinstance(part, dict)}
         response = "".join(part if isinstance(part, str) else f"【{part['id']}】" for part in answer.parts)
         quoted_response = "\n".join("> " + line for line in response.splitlines())
-        body = f"## 文档助手生成\n\n{quoted_response}\n\n## 我的笔记\n\n"
+        body = f"## 研究助手生成\n\n{quoted_response}\n\n## 我的笔记\n\n"
         sources = [make_source(doc.id, item["page_number"], item["content"][:2400])
                    for item in citations.values() if 1 <= item["page_number"] <= doc.pages]
         note = Note(workspace_id=key, document_id=doc.id, answer_id=answer.id, origin="assistant",

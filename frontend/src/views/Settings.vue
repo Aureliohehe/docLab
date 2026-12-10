@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandLogo from '../components/BrandLogo.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowUpRight, ChevronRight } from 'lucide-vue-next'
@@ -10,7 +11,7 @@ import { theme } from '../theme'
 import '../settings.css'
 
 const project = 'https://github.com/Aureliohehe/docLab'
-const guide = project + '#文档助手与模型配置'
+const guide = project + '#研究助手与模型配置'
 const themes = [
   { id: 'light', label: '浅色' },
   { id: 'dark', label: '深色' },
@@ -232,7 +233,7 @@ onMounted(() => {
 <template>
   <div class="page preferences-page">
     <div class="page-head preferences-title">
-      <div><h1>设置</h1><p>管理工作区服务和当前浏览器的使用偏好。</p></div>
+      <div><h1>偏好设置</h1><p>管理工作区服务和当前浏览器的使用偏好。</p></div>
     </div>
 
     <div class="preferences-groups">
@@ -278,7 +279,7 @@ onMounted(() => {
               </label>
             </div>
             <p id="workspace-model-key-help" class="muted">{{ current.model_key_saved && !canKeepKey
-              ? '更换接口地址时请重新输入对应的密钥。' : '密钥加密保存在 DocLab 服务端。' }}</p>
+              ? '更换接口地址时请重新输入对应的密钥。' : '密钥加密保存在 Noema 服务端。' }}</p>
             <label v-if="canKeepKey && !modelKey" class="workspace-model-clear-key">
               <input v-model="removeKey" type="checkbox" :disabled="modelBusy" /> 移除已保存的 API Key
             </label>
@@ -326,7 +327,7 @@ onMounted(() => {
             true-value="compact" false-value="standard" aria-describedby="preference-density-help" />
         </div>
         <div class="preferences-row">
-          <div><label for="preference-resume">恢复上次页码</label><p id="preference-resume-help">从文档库重新打开 PDF 时，继续阅读上次查看的页面。</p></div>
+          <div><label for="preference-resume">恢复上次页码</label><p id="preference-resume-help">从资料库重新打开 PDF 时，继续阅读上次查看的页面。</p></div>
           <input id="preference-resume" v-model="resumeReading" class="preference-switch" type="checkbox" role="switch"
             true-value="on" false-value="off" aria-describedby="preference-resume-help" />
         </div>
@@ -349,7 +350,7 @@ onMounted(() => {
             <div>
               <label v-if="current.ocr_languages.length" for="preference-ocr">默认识别语言</label>
               <h3 v-else>默认识别语言</h3>
-              <p id="preference-ocr-help">{{ current.ocr_languages.length ? '用于在文档助手中识别扫描页。' : '请工作区管理员启用 OCR 和所需语言。' }}</p>
+              <p id="preference-ocr-help">{{ current.ocr_languages.length ? '用于在研究助手中识别扫描页。' : '请工作区管理员启用 OCR 和所需语言。' }}</p>
             </div>
             <select v-if="current.ocr_languages.length" id="preference-ocr" :value="language" :disabled="modelBusy"
               aria-describedby="preference-ocr-help" @change="saveLanguage">
@@ -366,7 +367,7 @@ onMounted(() => {
         </template>
         <p v-else class="preferences-message" :role="loading ? 'status' : undefined">{{ loading ? '正在读取识别设置…' : '暂时无法读取识别设置。' }}</p>
         <div class="preferences-row">
-          <div><h3>文档索引</h3><p>在文档助手中按需建立索引。检测到可检索文本为空时，助手会提示查看 OCR 选项。</p></div>
+          <div><h3>文档索引</h3><p>在研究助手中按需建立索引。检测到可检索文本为空时，助手会提示查看 OCR 选项。</p></div>
           <RouterLink class="text-link" :to="{ name: 'library' }">管理文档 <ChevronRight :size="14" /></RouterLink>
         </div>
       </section>
@@ -376,11 +377,11 @@ onMounted(() => {
           <div><h2 id="privacy-title">隐私与安全</h2><p>查看文档在哪里处理，以及 AI 操作会发送哪些内容。</p></div>
         </header>
         <div class="preferences-row">
-          <div><h3>文档处理与原文检索</h3><p>PDF 处理、OCR 和原文检索由运行 DocLab 的服务端执行。</p></div>
+          <div><h3>文档处理与原文检索</h3><p>PDF 处理、OCR 和原文检索由运行 Noema 的服务端执行。</p></div>
           <span class="preferences-value">工作区服务端</span>
         </div>
         <div class="preferences-row">
-          <div><h3>向模型服务发送内容</h3><p>使用 AI 问答、摘要或选区操作前，文档助手会显示目标和范围，并要求确认。</p></div>
+          <div><h3>向模型服务发送内容</h3><p>使用 AI 问答、摘要或选区操作前，研究助手会显示目标和范围，并要求确认。</p></div>
           <RouterLink class="text-link" :to="{ name: 'settings', hash: '#model-service' }">查看发送目标 <ChevronRight :size="14" /></RouterLink>
         </div>
         <details class="preferences-privacy">
@@ -404,9 +405,9 @@ onMounted(() => {
           <div><dt>文档索引</dt><dd><strong>{{ storage.indexed_documents }} 份</strong><small>{{ storage.index_chunks }} 个可检索片段</small></dd></div>
         </dl>
         <div class="preferences-actions preferences-data-actions">
-          <RouterLink class="button" :to="{ name: 'library' }">文档库</RouterLink>
+          <RouterLink class="button" :to="{ name: 'library' }">资料库</RouterLink>
           <RouterLink class="button" :to="{ name: 'tasks' }">处理产物</RouterLink>
-          <RouterLink class="button" :to="{ name: 'notes' }">知识笔记</RouterLink>
+          <RouterLink class="button" :to="{ name: 'notes' }">笔记</RouterLink>
         </div>
         <div class="preferences-row">
           <div><h3>数据备份与恢复</h3><p>由工作区管理员使用部署工具操作。</p></div>
@@ -416,7 +417,7 @@ onMounted(() => {
 
       <section class="card preferences-card" aria-labelledby="about-title">
         <header class="preferences-header">
-          <div><h2 id="about-title">关于 DocLab</h2><p>智能文档工作台</p></div>
+          <div class="preferences-brand"><BrandLogo symbol /><div><h2 id="about-title">关于 Noema</h2><p>智能阅读与知识空间</p></div></div>
           <span v-if="current?.version" class="service-badge">v{{ current.version }}</span>
         </header>
         <div v-if="current?.storage === 'local'" class="preferences-row">

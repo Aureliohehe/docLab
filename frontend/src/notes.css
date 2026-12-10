@@ -103,6 +103,8 @@ label.notes-property-edit { position: relative; cursor: pointer; }
 .note-markdown-grid { display: grid; flex: 1; padding-block-start: 18px; grid-template-columns: minmax(0, 1fr); }
 .note-markdown-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .note-markdown-grid textarea { width: 100%; min-height: 330px; height: 100%; resize: vertical; background: var(--panel); padding: 12px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font: 14px/1.7 ui-monospace, monospace; }
+.note-markdown-split textarea { border-start-end-radius: 0; border-end-end-radius: 0; }
+:is(.note-live-input, .note-markdown-grid textarea):focus { outline: 1px solid var(--focus); outline-offset: -1px; }
 .note-markdown-grid .note-preview { min-height: 330px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-inline-start: 0; border-radius: 0 6px 6px 0; font-size: 15px; line-height: 1.8; }
 .note-live .markdown-body h1, .note-preview h1 { font-size: 24px; font-weight: 650; }
 .note-live .markdown-body h2, .note-preview h2 { font-size: 20px; font-weight: 650; }
@@ -110,11 +112,11 @@ label.notes-property-edit { position: relative; cursor: pointer; }
 
 .note-sources { display: grid; gap: 11px; margin-top: 30px; }
 .note-sources h2 { font-size: 16px; font-weight: 650; }
-.note-source-card { border: 1px solid var(--paper-line); border-inline-start: 2px solid var(--focus); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); padding: 12px 14px; overflow-wrap: anywhere; }
+.note-source-card { border: 1px solid var(--paper-line); border-inline-start: 2px solid var(--focus); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); padding: var(--space-12) var(--space-16); overflow-wrap: anywhere; }
 .note-source-card header, .note-source-card footer, .note-source-card footer div, .note-source-card header span, .note-source-card footer a { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .note-source-card header, .note-source-card footer { justify-content: space-between; font-size: 12px; color: var(--muted); }
 .note-source-card header span:first-child { color: var(--ink); font-weight: 600; }
-.note-source-card blockquote { margin-block: 8px; border-inline-start: 1px solid var(--paper-line); padding-inline-start: 11px; font-size: 14px; line-height: 1.65; white-space: pre-line; }
+.note-source-card blockquote { margin-block: 8px; border-inline-start: 1px solid var(--paper-line); padding-inline-start: 11px; font-size: var(--type-body); line-height: 1.75; white-space: pre-line; }
 .note-source-card footer div { gap: 12px; }
 
 .note-pdf-pane { min-width: 0; flex: 0 1 clamp(280px, 38%, 620px); border-inline-start: 1px solid var(--line); background: var(--paper-field); display: flex; flex-direction: column; }
@@ -142,6 +144,7 @@ label.notes-property-edit { position: relative; cursor: pointer; }
   .note-pdf-pane { position: absolute; z-index: 3; inset: 44px 0 0 auto; width: min(90%, 470px); box-shadow: var(--shadow-overlay); }
   .notes-article { padding-block: 24px 32px; }
   .note-markdown-split { grid-template-columns: 1fr; }
+  .note-markdown-split textarea { border-radius: 6px; }
   .note-markdown-grid .note-preview { border-inline-start: 1px solid var(--line); border-radius: 6px; }
 }
 

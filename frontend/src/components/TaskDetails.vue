@@ -151,8 +151,8 @@ async function act(action: 'cancel' | 'retry') {
       </template>
       <template v-if="task" #footer>
         <div class="task-detail-actions">
-          <RouterLink v-if="openAssistant" class="button" :to="openAssistant">打开文档助手 <ArrowUpRight :size="14" /></RouterLink>
-          <RouterLink v-else-if="resultLink" class="button" :to="resultLink">在文档工具中打开 <ArrowUpRight :size="14" /></RouterLink>
+          <RouterLink v-if="openAssistant" class="button" :to="openAssistant">打开研究助手 <ArrowUpRight :size="14" /></RouterLink>
+          <RouterLink v-else-if="resultLink" class="button" :to="resultLink">在工具中打开 <ArrowUpRight :size="14" /></RouterLink>
           <button v-if="task.status === 'queued'" type="button" class="button" :disabled="acting" @click="act('cancel')"><X :size="15" /> 取消任务</button>
           <button v-if="canRetry" type="button" class="button" :disabled="acting" @click="act('retry')">
             <RotateCw :size="15" /> {{ task.status === 'succeeded' ? task.operation === 'ocr' ? '重新识别' : '重建索引' : '重新执行' }}

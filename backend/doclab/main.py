@@ -99,7 +99,7 @@ def create_app(data_dir: Path | None = None):
             finally:
                 engine.dispose()
 
-    app = FastAPI(title="DocLab", version="0.1.0", lifespan=lifespan, docs_url="/api/docs",
+    app = FastAPI(title="Noema", version="0.1.0", lifespan=lifespan, docs_url="/api/docs",
                   openapi_url="/api/openapi.json")
     app.add_middleware(RequestGuard)
 

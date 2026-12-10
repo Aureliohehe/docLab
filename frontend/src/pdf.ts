@@ -18,11 +18,12 @@ const covers = new Map<string, string>()
 const coverQueues = [Promise.resolve(), Promise.resolve()]
 let queueSlot = 0
 
-export function loadCover(id: string, signal: AbortSignal) {
+export function loadCover(id: string, signal: AbortSignal, pageNumber = 1) {
+  const key = `${id}:${pageNumber}`
   const slot = queueSlot++ % coverQueues.length
   const pending = coverQueues[slot].then(async () => {
     signal.throwIfAborted()
-    const cached = covers.get(id)
+    const cached = covers.get(key)
     if (cached) return cached
     const task = openPdf(id, true)
     let cleanup: Promise<void> | undefined
@@ -31,7 +32,7 @@ export function loadCover(id: string, signal: AbortSignal) {
     signal.addEventListener('abort', close, { once: true })
     try {
       const pdf = await task.promise
-      const page = await pdf.getPage(1)
+      const page = await pdf.getPage(Math.min(pdf.numPages, Math.max(1, pageNumber)))
       const natural = page.getViewport({ scale: 1 })
       const viewport = page.getViewport({ scale: Math.min(288 / natural.width, 360 / natural.height) })
       const canvas = document.createElement('canvas')
@@ -41,7 +42,7 @@ export function loadCover(id: string, signal: AbortSignal) {
       signal.throwIfAborted()
       const image = canvas.toDataURL('image/webp', .85)
       if (covers.size >= 40) covers.delete(covers.keys().next().value!)
-      covers.set(id, image)
+      covers.set(key, image)
       return image
     } finally {
       clearTimeout(timer)

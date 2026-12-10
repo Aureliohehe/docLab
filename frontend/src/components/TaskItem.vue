@@ -51,7 +51,7 @@ const recovery = computed(() => {
     </div>
     <div v-if="task.error || task.status === 'failed' && recovery" class="task-failure">
       <p v-if="task.error">{{ task.error }}</p>
-      <RouterLink v-if="task.status === 'failed' && recovery" :to="recovery" class="text-link">{{ task.document_id ? '打开文档助手' : '重新配置任务' }} <ArrowUpRight :size="13" /></RouterLink>
+      <RouterLink v-if="task.status === 'failed' && recovery" :to="recovery" class="text-link">{{ task.document_id ? '打开研究助手' : '重新配置任务' }} <ArrowUpRight :size="13" /></RouterLink>
     </div>
   </article>
 </template>

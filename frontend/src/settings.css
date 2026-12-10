@@ -112,3 +112,5 @@ input.preference-switch:checked { background: var(--accent); border-color: var(-
 @media (max-width: 520px) {
   .workspace-model-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+.preferences-brand { display: flex; align-items: center; gap: var(--space-12); }
