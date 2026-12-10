@@ -40,6 +40,8 @@ const renderedPage = ref<number>()
 const side = ref(true)
 const assistantOpen = ref(false)
 const assistantVisited = ref(false)
+const dockElement = ref<HTMLElement>()
+let dockMotion: Animation | undefined
 const floating = ref(false)
 const floatPosition = ref<{ x: number; y: number }>()
 const floatWidth = ref(380)
@@ -102,6 +104,7 @@ function resizeKey(event: KeyboardEvent, panel: 'outline' | 'assistant') {
 
 function startFloatDrag(event: PointerEvent, mode: 'move' | 'resize') {
   if (event.button !== 0) return
+  dockMotion?.cancel()
   floatDrag = { mode, x: event.clientX, y: event.clientY, geometry: floatGeometry.value }
   const handle = event.currentTarget as HTMLElement
   handle.setPointerCapture(event.pointerId)
@@ -133,9 +136,23 @@ function floatKey(event: KeyboardEvent, mode: 'move' | 'resize') {
   changeFloat(mode, floatGeometry.value, ...delta)
 }
 
-function toggleFloating() {
+async function toggleFloating() {
+  dockMotion?.cancel()
+  const dock = dockElement.value
+  const before = dock?.getBoundingClientRect()
   floating.value = !floating.value
   if (!floating.value && window.matchMedia('(max-width: 1100px)').matches) side.value = false
+  if (!dock || !before || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  await nextTick()
+  if (!dock.isConnected) return
+  const after = dock.getBoundingClientRect()
+  const css = getComputedStyle(dock)
+  const dx = Math.max(-18, Math.min(18, before.left - after.left))
+  const dy = Math.max(-12, Math.min(12, before.top - after.top))
+  dockMotion = dock.animate([{ translate: `${dx}px ${dy}px`, opacity: .87 }, { translate: '0 0', opacity: 1 }], {
+    duration: parseFloat(css.getPropertyValue('--motion-normal')),
+    easing: css.getPropertyValue('--motion-ease-out').trim(),
+  })
 }
 
 function captureSelection() {
@@ -576,6 +593,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   closed = true
+  dockMotion?.cancel()
   document.removeEventListener('selectionchange', captureSelection)
   resize?.disconnect()
   cancelAnimationFrame(resizeFrame)
@@ -742,7 +760,8 @@ onUnmounted(() => {
       <div v-if="assistantOpen && !floating" class="panel-divider assistant-divider" role="separator" tabindex="0" aria-label="调整文档助手宽度"
         aria-orientation="vertical" :aria-valuenow="assistantWidth" @pointerdown="startDrag($event, 'assistant')"
         @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'assistant')"></div>
-      <div v-if="assistantVisited" v-show="assistantOpen" class="assistant-dock" :class="{ 'assistant-floating': floating }"
+      <Transition name="assistant-panel">
+      <div v-if="assistantVisited" v-show="assistantOpen" ref="dockElement" class="assistant-dock" :class="{ 'assistant-floating': floating }" :inert="!assistantOpen"
         :style="floating ? { left: floatGeometry.x + 'px', top: floatGeometry.y + 'px', width: floatGeometry.width + 'px', height: floatGeometry.height + 'px' } : undefined"
         @keydown.esc.stop="closePanel('assistant')">
         <DocumentAssistant :id="id" :page="page" :pages="pages" :selection="selection" :focus-mode="assistantFocus" :floating="floating"
@@ -757,6 +776,7 @@ onUnmounted(() => {
           @pointerdown="startFloatDrag($event, 'resize')" @pointermove="moveFloat" @lostpointercapture="floatDrag = undefined"
           @keydown="floatKey($event, 'resize')"></button>
       </div>
+      </Transition>
     </div>
   </div>
 </template>

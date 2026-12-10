@@ -32,7 +32,7 @@ onUnmounted(() => { observer?.disconnect(); controller.abort() })
 
 <template>
   <span ref="target" class="document-cover" :class="{ 'cover-unavailable': unavailable }" aria-hidden="true">
-    <img v-if="image" :src="image" alt="" />
+    <img v-if="image" :src="image" alt="" decoding="async" />
     <FileText v-else :size="21" />
   </span>
 </template>

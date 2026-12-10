@@ -7,6 +7,7 @@ import { api, json, message } from '../api'
 import type { DocumentRecord, FolderRecord } from '../api'
 import { useWorkspace } from '../store'
 import LibraryDocumentRow from '../components/LibraryDocumentRow.vue'
+import BrandArt from '../components/BrandArt.vue'
 import { readingPosition } from '../reading'
 import { browserPreference } from '../browserPreferences'
 
@@ -280,7 +281,7 @@ async function save() {
             </ul>
           </div>
           <div v-else class="empty library-empty">
-            <span class="empty-icon"><FolderOpen :size="23" /></span>
+            <span class="empty-icon library-empty-art"><BrandArt kind="index"><FolderOpen :size="23" /></BrandArt></span>
             <strong>{{ !store.documents.length ? '还没有文档' : search || tag ? '没有符合条件的文档' : `「${collectionName}」暂无文档` }}</strong>
             <button v-if="!store.documents.length" class="button primary" type="button" @click="upload()">上传第一份 PDF</button>
             <button v-else-if="search || tag" class="button" type="button" @click="search = ''; tag = ''">清除筛选</button>

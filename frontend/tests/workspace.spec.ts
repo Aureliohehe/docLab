@@ -1028,10 +1028,10 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
   await expect(page.getByRole('button', { name: '展开主导航' })).toBeVisible()
 
   await page.goto('/notes')
+  await expect(page.getByRole('heading', { name: '研究方法' })).toBeVisible()
   const notes = page.getByRole('complementary', { name: '笔记列表' }).locator('.notes-nav-list')
   const noteScroll = await notes.evaluate((element) => { element.scrollTop = 200; return element.scrollTop })
   expect(noteScroll).toBeGreaterThan(0)
-  await expect(page.getByRole('heading', { name: '研究方法' })).toBeVisible()
 
   await page.route(`**/api/documents/${primary}/file`, (route) => route.fulfill({ status: 503 }), { times: 1 })
   await page.goto(`/reader/${primary}`)
@@ -1096,4 +1096,72 @@ test('任务历史分页、类型筛选和详情展示实际处理产物', async
   await capture(page, 'round2-task-history')
   await history.getByRole('button', { name: '查看PDF 转 Markdown详情', exact: true }).first().click()
   await expect(page.getByRole('region', { name: 'Markdown 源文' })).toContainText('Reference notes')
+})
+
+test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page }, testInfo) => {
+  test.setTimeout(45_000)
+  const pdf = testInfo.outputPath('visual-research.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'A study of paper interfaces'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.request.post('/api/workspace')
+  const upload = await page.request.post('/api/documents', { multipart: {
+    file: { name: 'visual-research.pdf', mimeType: 'application/pdf', buffer: readFileSync(pdf) },
+  } })
+  expect(upload.status()).toBe(201)
+  const { data: record } = await upload.json()
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const hero = page.locator('.import-art')
+  await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true)
+  await expect(page.locator('.smart-illustration img')).toHaveCount(4)
+  await expect(page.locator('.recent-cover img')).toBeVisible()
+  const bounds = await page.getByRole('region', { name: '导入文档' }).boundingBox()
+  expect(bounds!.height).toBeLessThan(285)
+  await capture(page, 'motion-home')
+
+  const cdp = testInfo.project.name === 'chromium' && process.env.DOCLAB_REPORT_SCREENSHOTS
+    ? await page.context().newCDPSession(page) : undefined
+  await cdp?.send('Performance.enable')
+  const start = await cdp?.send('Performance.getMetrics')
+
+  await page.getByRole('button', { name: '收起主导航' }).click()
+  await expect(page.getByRole('button', { name: '展开主导航' })).toBeVisible()
+  await page.getByRole('button', { name: '展开主导航' }).click()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '文档工具' }).click()
+  await expect(page.locator('.tool-illustration img')).toHaveCount(7)
+  const end = await cdp?.send('Performance.getMetrics')
+  if (start && end) {
+    const metrics = Object.fromEntries(start.metrics.map((entry) => [entry.name, entry.value]))
+    const observed = ['LayoutCount', 'LayoutDuration', 'RecalcStyleCount', 'ScriptDuration', 'TaskDuration']
+    console.log('Visual interaction CDP delta', Object.fromEntries(end.metrics
+      .filter(({ name }) => observed.includes(name))
+      .map(({ name, value }) => [name, Number((value - metrics[name]).toFixed(4))])))
+    await cdp?.detach()
+  }
+  await capture(page, 'motion-tools')
+
+  await page.goto(`/reader/${record.id}`)
+  await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '文档助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '文档助手' })
+  await expect(assistant.locator('.assistant-welcome img')).toBeVisible()
+  await assistant.getByRole('button', { name: '悬浮文档助手' }).click()
+  await expect(page.locator('.assistant-floating')).toBeVisible()
+  await capture(page, 'motion-reader-floating')
+  await assistant.getByRole('button', { name: '停靠文档助手' }).click()
+  await expect(page.locator('.assistant-floating')).toHaveCount(0)
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect.poll(() => hero.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0)
+  expect(await page.locator('.shell').evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue('--motion-normal')))).toBe(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await capture(page, 'motion-home-dark-mobile')
+  expect(errors).toEqual([])
 })

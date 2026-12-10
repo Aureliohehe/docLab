@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowUpFromLine, BookOpen, FolderOpen, House, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Search, Settings, ShieldCheck, Sun, Wrench } from 'lucide-vue-next'
+import { Activity, ArrowUpFromLine, BookOpen, FolderOpen, House, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Wrench } from 'lucide-vue-next'
 import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
@@ -38,6 +38,8 @@ const themeOverrides = computed(() => ({
     primaryColorPressed: dark.value ? '#70bd9d' : '#104a3a',
     primaryColorSuppl: dark.value ? '#a2e3c4' : '#166c55',
     borderRadius: '7px',
+    cubicBezierEaseInOut: 'var(--motion-ease-in-out)',
+    cubicBezierEaseOut: 'var(--motion-ease-out)',
   },
 }))
 const nav = [
@@ -49,7 +51,6 @@ const nav = [
   { name: 'settings', path: '/settings', label: '设置', icon: Settings },
 ]
 const current = computed(() => route.name === 'reader' ? '文档阅读' : nav.find((item) => item.name === route.name)?.label)
-const workspaceState = computed(() => ready.value ? '本地工作区' : error.value ? '连接失败' : '正在连接')
 useTaskPolling(() => ready.value && !document.hidden, undefined,
   () => route.name === 'tasks' || store.tasks.some(taskActive) ? 1200 : 4000)
 
@@ -119,7 +120,6 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
             <button class="theme-button" type="button" :aria-label="dark ? '切换浅色' : '切换深色'" :title="dark ? '切换浅色' : '切换深色'" @click="toggleTheme">
               <component :is="dark ? Sun : Moon" :size="17" /> <span>{{ dark ? '切换浅色' : '切换深色' }}</span>
             </button>
-            <div class="local-status" :title="workspaceState"><ShieldCheck :size="18" /><span>{{ workspaceState }}</span><i v-if="ready"></i></div>
           </div>
         </aside>
         <div class="main-shell">
@@ -138,7 +138,11 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
           </header>
           <main id="main-content" ref="mainContent" tabindex="-1" :class="['main-content', 'layout-' + layout, { 'reader-content': ready && isReader,
               'notes-content': ready && route.name === 'notes', 'library-content-shell': ready && route.name === 'library' }]">
-            <RouterView v-if="ready" :key="route.path" />
+            <RouterView v-if="ready" v-slot="{ Component }">
+              <Transition name="workspace-route">
+                <component :is="Component" :key="route.path" />
+              </Transition>
+            </RouterView>
             <div v-else-if="error" class="empty card">
               <h1>无法打开工作区</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>
             </div>

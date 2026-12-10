@@ -5,10 +5,16 @@ import { ArrowRight, History } from 'lucide-vue-next'
 import type { Operation } from '../api'
 import { conversions, operations, pageOperations, tools } from '../tools'
 import ToolWorkspace from '../components/ToolWorkspace.vue'
+import BrandArt from '../components/BrandArt.vue'
+import type { BrandIllustration } from '../brand'
 import '../toolWorkspace.css'
 
 const route = useRoute()
 const operation = computed(() => operations.find((item) => item === route.query.op))
+const toolArt: Record<Operation, BrandIllustration> = {
+  merge: 'merge', split: 'split', rotate: 'rotate', extract: 'extract',
+  text: 'convert', markdown: 'index', png: 'scan',
+}
 const groups = [
   { name: '页面管理', items: pageOperations },
   { name: '格式转换', items: conversions },
@@ -31,7 +37,7 @@ function toolLink(op: Operation) {
       <h2>{{ group.name }}</h2>
       <div class="tool-card-grid">
         <RouterLink v-for="op in group.items" :key="op" class="card tool-card" :to="toolLink(op)">
-          <div class="tool-card-top"><span class="tool-symbol"><component :is="tools[op].icon" :size="24" /></span><ArrowRight :size="17" /></div>
+          <div class="tool-card-top"><span class="tool-illustration"><BrandArt :kind="toolArt[op]"><component :is="tools[op].icon" :size="24" /></BrandArt></span><ArrowRight :size="17" /></div>
           <div><h3>{{ tools[op].name }}</h3><p>{{ tools[op].description }}</p></div>
         </RouterLink>
       </div>

@@ -20,7 +20,12 @@
 .task-status.failed { background: var(--danger-bg); color: var(--danger); }
 @keyframes task-spin { to { transform: rotate(360deg); } }
 .task-progress-control { display: grid; gap: 4px; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.35; }
-.task-progress-control progress { display: block; width: min(100%, 104px); height: 4px; border-radius: 6px; accent-color: var(--accent); }
+.task-progress-control progress { display: block; width: min(100%, 104px); height: 5px; border-radius: 6px; accent-color: var(--accent); }
+.n-message:has(.task-toast) { border: 1px solid var(--line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-overlay); }
+.task-progress-control progress[value] { appearance: none; background: var(--line); }
+.task-progress-control progress[value]::-webkit-progress-bar { background: var(--line); border-radius: inherit; }
+.task-progress-control progress[value]::-webkit-progress-value { background: var(--focus); border-radius: inherit; transition: width var(--motion-normal) var(--motion-ease-out); }
+.task-progress-control progress[value]::-moz-progress-bar { background: var(--focus); border-radius: inherit; }
 .task-toast { width: min(274px, calc(100vw - 108px)); display: grid; gap: 4px; }
 .task-toast p { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .task-toast-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; }
@@ -36,7 +41,7 @@
 .task-group-heading { display: flex; align-items: baseline; gap: 7px; margin: 0 0 8px; }
 .task-group-heading h2 { font-size: 16px; font-weight: 600; }
 .task-group-heading span { color: var(--muted); font-size: 12px; }
-.task-center-table { border-radius: 8px; }
+.task-center-table { border-radius: var(--radius-card); box-shadow: var(--shadow-low); }
 .task-center-table table { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .task-center-table th, .task-center-table td { padding: 7px 9px; text-align: start; }
 .task-center-table thead th { height: 37px; background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 500; }
@@ -71,7 +76,8 @@
 .task-pagination span { margin-inline-end: 5px; }
 :root[data-density="compact"] .task-center-table tbody tr { height: 56px; }
 
-.task-details { background: var(--panel); color: var(--ink); }
+.task-details { background: var(--panel-float); color: var(--ink); }
+.n-drawer:has(.task-details) { box-shadow: var(--shadow-modal); }
 .task-detail-title { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 9px; align-items: center; padding-block: 2px 8px; }
 .task-detail-title h2 { font-size: 20px; }
 .task-detail-title time { color: var(--muted); font-size: 12px; }

@@ -6,6 +6,7 @@ import { api, ApiError, dateLabel, json, message, ocrNames, streamAnalysis } fro
 import type { AnalysisEvent, AnalysisInput, Conversation, Evidence, IndexStatus, NoteRecord, SavedAnswer, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { renderAnswer } from '../markdown'
+import BrandArt from './BrandArt.vue'
 
 const props = defineProps<{ id: string; page: number; pages: number; focusMode?: string; floating: boolean;
   selection?: { text: string; page: number; action: 'explain' | 'translate' | 'question' } }>()
@@ -387,8 +388,10 @@ onUnmounted(() => {
 
       <section v-if="!showResult" class="assistant-start" :aria-label="mode === 'question' ? '阅读任务' : undefined">
         <template v-if="mode === 'question' && !selectedAction">
-          <h3>深入理解这篇文档</h3>
-          <p>提问、梳理思路，或从原文查找依据。</p>
+          <div class="assistant-welcome">
+            <div><h3>深入理解这篇文档</h3><p>提问、梳理思路，或从原文查找依据。</p></div>
+            <BrandArt kind="understand" />
+          </div>
           <div class="assistant-prompts">
             <button type="button" @click="openMode('summary')"><FileText :size="16" /><span>总结这篇文档<small>了解核心观点与贡献</small></span><ArrowUpRight :size="14" /></button>
             <button type="button" @click="openMode('question', '文档提出了哪些核心方法？请结合原文解释。')"><Sparkles :size="16" /><span>解释核心方法<small>理解关键术语和做法</small></span><ArrowUpRight :size="14" /></button>
@@ -415,7 +418,10 @@ onUnmounted(() => {
       </div>
       <p v-if="resultQuestion && resultTitle === 'AI 回答'" class="assistant-user-message">{{ resultQuestion }}</p>
       <div v-if="activity" class="assistant-progress">
-        <span role="status">{{ activity === 'search' ? '正在查找原文…' : output.length ? '正在生成…' : '正在连接模型…' }}</span>
+        <span class="assistant-progress-label" role="status">
+          <span class="assistant-pulse" aria-hidden="true"></span>
+          {{ activity === 'search' ? '正在查找原文…' : output.length ? '正在生成…' : '正在连接模型…' }}
+        </span>
         <button class="button" type="button" @click="stop"><Square :size="13" /> 停止</button>
       </div>
       <p v-if="error" class="error" role="alert">

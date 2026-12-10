@@ -1,0 +1,44 @@
+@media (min-width: 751px) {
+  .shell:not(.reading-shell) {
+    transition: grid-template-columns var(--motion-normal) var(--motion-ease-in-out);
+  }
+}
+
+.workspace-route-enter-active { animation: workspace-appear var(--motion-normal) var(--motion-ease-out) both; }
+.notes-article { animation: workspace-appear var(--motion-fast) var(--motion-ease-out) both; }
+.workspace-route-leave-active { transition: none; }
+.layout-standard .workspace-route-enter-active,
+.layout-focused .workspace-route-enter-active { animation-name: standard-appear; }
+@keyframes workspace-appear { from { opacity: .92; } }
+@keyframes standard-appear { from { opacity: .91; translate: 0 4px; } }
+
+.button, .icon-btn, .smart-action, .tool-card, .theme-choice {
+  transition: translate var(--motion-fast) var(--motion-ease-out), border-color var(--motion-fast), box-shadow var(--motion-normal);
+}
+.button:not(:disabled):active, .icon-btn:not(:disabled):active, .smart-action:not(:disabled):active { translate: 0 1px; }
+@media (hover: hover) {
+  .tool-card:hover, .theme-choice:hover, .smart-action:not(:disabled):hover { translate: 0 -1px; }
+}
+.tool-order-move { transition: transform var(--motion-normal) var(--motion-ease-out); }
+
+.assistant-panel-enter-active { transition: opacity var(--motion-normal) var(--motion-ease-out); }
+.assistant-panel-leave-active { transition: opacity var(--motion-fast) var(--motion-ease-out); }
+.assistant-panel-enter-from, .assistant-panel-leave-to { opacity: 0; }
+.file-actions[open] > .file-action-list, .selection-bar, .note-source-card {
+  animation: detail-appear var(--motion-fast) var(--motion-ease-out) both;
+}
+.file-actions[open] > .file-action-list { transform-origin: top right; }
+@keyframes detail-appear { from { opacity: .62; translate: 0 -3px; } }
+@keyframes activity-pulse { 50% { opacity: .43; scale: .72; } }
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-normal: 0ms;
+    --motion-slow: 0ms;
+  }
+  .button:not(:disabled):active, .icon-btn:not(:disabled):active, .smart-action:not(:disabled):active,
+  .tool-card:hover, .theme-choice:hover, .smart-action:not(:disabled):hover { translate: none; }
+  .workspace-route-enter-active, .notes-article, .file-actions[open] > .file-action-list,
+  .selection-bar, .note-source-card, .assistant-pulse { animation: none; }
+}

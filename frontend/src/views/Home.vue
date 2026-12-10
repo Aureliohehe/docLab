@@ -8,6 +8,9 @@ import type { DocumentRecord, IndexStatus, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { pageOperations, tools } from '../tools'
 import { readingPosition } from '../reading'
+import { brandAsset } from '../brand'
+import BrandArt from '../components/BrandArt.vue'
+import '../workbench.css'
 import DocumentCover from '../components/DocumentCover.vue'
 import DocumentIndexStatus from '../components/DocumentIndexStatus.vue'
 import TaskItem from '../components/TaskItem.vue'
@@ -17,6 +20,9 @@ const router = useRouter()
 const notify = useMessage()
 const upload = inject<(file?: File) => void>('open-upload')!
 const dragging = ref(false)
+const importArt = brandAsset('import')
+const importArtSmall = brandAsset('import-small')
+const importSources = importArtSmall && importArt ? `${importArtSmall} 520w, ${importArt} 960w` : undefined
 const model = ref<{ available: boolean }>()
 const settings = ref<WorkspaceSettings>()
 const chooseDocument = ref(false)
@@ -81,6 +87,11 @@ async function toggleFavorite(doc: DocumentRecord) {
   finally { pendingFavorites.value.delete(doc.id) }
 }
 
+function dragLeave(event: DragEvent) {
+  const panel = event.currentTarget as HTMLElement
+  if (!panel.contains(event.relatedTarget as Node | null)) dragging.value = false
+}
+
 function drop(event: DragEvent) {
   dragging.value = false
   const file = event.dataTransfer?.files[0]
@@ -106,29 +117,32 @@ function dismissMenu(event: KeyboardEvent) {
     </div>
     <div class="workspace-start">
       <section class="home-import" aria-labelledby="home-import-title"
-        :class="{ 'drop-active': dragging }" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="drop">
-        <span class="import-mark"><FileUp :size="25" aria-hidden="true" /></span>
+        :class="{ 'drop-active': dragging }" @dragover.prevent="dragging = true" @dragleave="dragLeave" @drop.prevent="drop">
+        <img v-if="importArt" class="import-art" :src="importArt" :srcset="importSources"
+          sizes="(max-width: 520px) 235px, (max-width: 980px) 520px, 420px"
+          width="960" height="640" alt="" fetchpriority="high" decoding="async" />
         <div class="import-content">
+          <span class="import-mark" aria-hidden="true"><FileUp :size="20" /></span>
           <h2 id="home-import-title">导入文档</h2>
-          <p>可将 PDF 拖到这里。单份最多 40 MB、500 页。</p>
+          <p>{{ dragging ? '松开即可导入 PDF' : '可将 PDF 拖到这里。单份最多 40 MB、500 页。' }}</p>
+          <button type="button" class="button import-button" @click="upload()">从本地选择 PDF <ArrowRight :size="16" /></button>
         </div>
-        <button type="button" class="button primary import-button" @click="upload()">从本地选择 PDF <ArrowRight :size="16" /></button>
       </section>
 
       <section class="smart-panel" aria-labelledby="smart-title">
         <h2 id="smart-title">智能文档</h2>
         <div class="smart-actions">
           <button type="button" class="smart-action" :disabled="!recent.length" @click="openDocumentPicker('question')">
-            <Sparkles :size="17" /><span><strong>{{ questionLabel }}</strong><small>{{ model?.available ? '基于文档证据回答' : '在本地索引里查找证据' }}</small></span>
+            <span class="smart-illustration"><BrandArt kind="understand"><Sparkles :size="20" /></BrandArt></span><span><strong>{{ questionLabel }}</strong><small>{{ model?.available ? '基于文档证据回答' : '在本地索引里查找证据' }}</small></span>
           </button>
           <button type="button" class="smart-action" :disabled="!recent.length" @click="openDocumentPicker('index')">
-            <Database :size="17" /><span><strong>文档索引</strong><small>按页提取正文</small></span>
+            <span class="smart-illustration"><BrandArt kind="index"><Database :size="20" /></BrandArt></span><span><strong>文档索引</strong><small>按页提取正文</small></span>
           </button>
           <button type="button" class="smart-action" :disabled="!ocrDocuments.length" @click="openDocumentPicker('ocr')">
-            <ScanText :size="17" /><span><strong>OCR 识别</strong><small>{{ settings?.ocr_language ? `提取扫描文字，最多 ${settings.ocr_max_pages} 页` : '需要服务器 OCR 支持' }}</small></span>
+            <span class="smart-illustration"><BrandArt kind="scan"><ScanText :size="20" /></BrandArt></span><span><strong>OCR 识别</strong><small>{{ settings?.ocr_language ? `提取扫描文字，最多 ${settings.ocr_max_pages} 页` : '需要服务器 OCR 支持' }}</small></span>
           </button>
           <RouterLink class="smart-action" to="/notes">
-            <NotebookPen :size="17" /><span><strong>知识笔记</strong><small>整理笔记与原文引用</small></span>
+            <span class="smart-illustration"><BrandArt kind="notes"><NotebookPen :size="20" /></BrandArt></span><span><strong>知识笔记</strong><small>整理笔记与原文引用</small></span>
           </RouterLink>
         </div>
       </section>
@@ -139,7 +153,9 @@ function dismissMenu(event: KeyboardEvent) {
         <h2 id="recent-files">最近文档</h2>
         <RouterLink class="text-link" to="/library">全部文档 <ArrowRight :size="14" /></RouterLink>
       </div>
-      <p v-if="!recent.length" class="file-empty">导入 PDF 后，可以在这里继续阅读。</p>
+      <div v-if="!recent.length" class="file-empty">
+        <BrandArt kind="index" /><p>导入 PDF 后，可以在这里继续阅读。</p>
+      </div>
       <ul v-else class="recent-files">
         <li v-for="doc in recent" :key="doc.id" class="recent-document">
           <div class="recent-file-main">

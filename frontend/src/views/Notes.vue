@@ -10,6 +10,7 @@ import type { NoteRecord, NoteSource, NoteSummary } from '../api'
 import { useWorkspace } from '../store'
 import NotePdfPane from '../components/NotePdfPane.vue'
 import NoteWriting from '../components/NoteWriting.vue'
+import BrandArt from '../components/BrandArt.vue'
 import '../notes.css'
 
 interface Draft {
@@ -451,7 +452,7 @@ function insertImage(event: Event) {
         <div v-if="loading" class="notes-empty muted" role="status">正在读取笔记…</div>
         <div v-else-if="loadError" class="notes-empty"><p class="error" role="alert">{{ loadError }}</p><button class="button" @click="load">重新加载</button></div>
         <div v-else-if="!draft" class="notes-empty">
-          <span class="notes-empty-icon"><NotebookPen :size="25" /></span>
+          <span class="notes-empty-icon"><BrandArt kind="notes"><NotebookPen :size="25" /></BrandArt></span>
           <h2>开启一篇笔记</h2><p class="muted">记录阅读心得，或在 PDF 阅读器中摘录原文。</p>
           <button type="button" class="button primary" @click="newNote"><Plus :size="16" /> 新建笔记</button>
         </div>

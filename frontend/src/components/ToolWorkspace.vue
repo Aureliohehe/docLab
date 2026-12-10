@@ -11,6 +11,7 @@ import { formatPages, MAX_FILE_BYTES, MAX_TASK_BYTES, MAX_TOOL_FILES, MAX_TOOL_P
 import { useTaskPolling } from '../taskPolling'
 import DocumentCover from './DocumentCover.vue'
 import TaskStatus from './TaskStatus.vue'
+import BrandArt from './BrandArt.vue'
 import ToolLibraryPicker from './ToolLibraryPicker.vue'
 import ToolPageEditor from './ToolPageEditor.vue'
 import ToolResults from './ToolResults.vue'
@@ -36,6 +37,7 @@ const filePicker = ref<HTMLInputElement>()
 const libraryOpen = ref(false)
 const draggingFiles = ref(false)
 const dragId = ref<string>()
+const dragTarget = ref<number>()
 const uploadStep = ref('')
 const uploadError = ref('')
 const taskError = ref('')
@@ -133,11 +135,22 @@ function startDrag(event: DragEvent, id: string) {
   dragId.value = id
 }
 
+function dragOverOrder(event: DragEvent, index: number) {
+  if (!dragId.value) return
+  event.preventDefault()
+  dragTarget.value = index
+}
+
+function clearOrderDrag() {
+  dragId.value = undefined
+  dragTarget.value = undefined
+}
+
 function dropOrder(event: DragEvent, index: number) {
   if (!dragId.value) return
   event.preventDefault()
   move(dragId.value, index)
-  dragId.value = undefined
+  clearOrderDrag()
 }
 
 async function importFiles(files: FileList | null | undefined) {
@@ -274,10 +287,10 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
               <p>{{ merge ? '从上到下合并，拖拽文件或使用箭头调整顺序。' : '从本地或文档库添加一份 PDF。' }}</p></div>
             <button v-if="selected.length" class="button" type="button" :disabled="addDisabled" @click="libraryOpen = true"><Plus :size="16" /> {{ merge ? '添加文件' : '更换文件' }}</button>
           </div>
-          <ol v-if="selected.length" class="tool-source-list picked-list">
-            <li v-for="(item, index) in selected" :key="item.id" :class="{ 'tool-drag-source': dragId === item.id }"
-              :draggable="merge && !locked" @dragstart="startDrag($event, item.id)" @dragend="dragId = undefined"
-              @dragover="dragId && $event.preventDefault()" @drop="dropOrder($event, index)">
+          <TransitionGroup v-if="selected.length" tag="ol" name="tool-order" class="tool-source-list picked-list">
+            <li v-for="(item, index) in selected" :key="item.id" :class="{ 'tool-drag-source': dragId === item.id, 'tool-drop-target': dragId !== item.id && dragTarget === index }"
+              :draggable="merge && !locked" @dragstart="startDrag($event, item.id)" @dragend="clearOrderDrag"
+              @dragover="dragOverOrder($event, index)" @drop="dropOrder($event, index)">
               <GripVertical v-if="merge" :size="17" class="tool-grip" aria-hidden="true" />
               <button type="button" class="tool-file-cover" :aria-label="'预览 ' + item.name" @click="openSourcePreview(item)"><DocumentCover :id="item.id" /></button>
               <div class="tool-file-identity"><strong :title="item.name">{{ item.name }}</strong>
@@ -290,10 +303,13 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
                 <button class="icon-btn" type="button" :disabled="locked" :aria-label="'移除 ' + item.name" @click="removeDocument(item.id)"><X :size="16" /></button>
               </div>
             </li>
-          </ol>
+          </TransitionGroup>
           <div class="tool-drop" :class="{ 'tool-drop-over': draggingFiles, 'tool-drop-compact': selected.length }"
             @dragover="dragOverFiles" @dragleave="draggingFiles = false" @drop.prevent="dropFiles">
-            <span class="tool-upload-icon"><FileUp :size="22" /></span>
+            <span class="tool-upload-icon">
+              <BrandArt v-if="!selected.length" :kind="merge ? 'merge' : 'index'"><FileUp :size="22" /></BrandArt>
+              <FileUp v-else :size="20" />
+            </span>
             <div><strong>{{ selected.length ? '拖入 PDF 或从本地选择' : '拖入需要处理的 PDF' }}</strong>
               <p>{{ uploadStep || (merge ? '支持批量导入，单份 PDF 最大 40 MB。' : '单份 PDF 最大 40 MB、500 页。') }}</p></div>
             <div class="tool-drop-actions">

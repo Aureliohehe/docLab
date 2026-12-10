@@ -15,10 +15,12 @@ export function openPdf(id: string, preview = false) {
 }
 
 const covers = new Map<string, string>()
-let queue = Promise.resolve()
+const coverQueues = [Promise.resolve(), Promise.resolve()]
+let queueSlot = 0
 
 export function loadCover(id: string, signal: AbortSignal) {
-  const pending = queue.then(async () => {
+  const slot = queueSlot++ % coverQueues.length
+  const pending = coverQueues[slot].then(async () => {
     signal.throwIfAborted()
     const cached = covers.get(id)
     if (cached) return cached
@@ -48,6 +50,6 @@ export function loadCover(id: string, signal: AbortSignal) {
       await cleanup
     }
   })
-  queue = pending.then(() => {}, () => {})
+  coverQueues[slot] = pending.then(() => {}, () => {})
   return pending
 }
