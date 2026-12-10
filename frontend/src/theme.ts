@@ -1,9 +1,21 @@
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { browserPreference, density } from './browserPreferences'
 
-export const dark = ref(localStorage.getItem('doclab-theme') === 'dark')
+export const theme = browserPreference('doclab-theme', ['light', 'dark', 'system'], 'system')
+const system = window.matchMedia('(prefers-color-scheme: dark)')
+const systemDark = ref(system.matches)
+system.addEventListener('change', (event) => { systemDark.value = event.matches })
+
+export const dark = computed(() => theme.value === 'system' ? systemDark.value : theme.value === 'dark')
+
+export function toggleTheme() {
+  theme.value = dark.value ? 'light' : 'dark'
+}
 
 watch(dark, (value) => {
-  const theme = value ? 'dark' : 'light'
-  document.documentElement.dataset.theme = theme
-  localStorage.setItem('doclab-theme', theme)
-}, { immediate: true })
+  document.documentElement.dataset.theme = value ? 'dark' : 'light'
+}, { immediate: true, flush: 'sync' })
+
+watch(density, (value) => {
+  document.documentElement.dataset.density = value
+}, { immediate: true, flush: 'sync' })

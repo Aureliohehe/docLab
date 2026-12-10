@@ -197,9 +197,7 @@ async function loadPngCapability() {
 }
 
 function rememberTask(task: ProcessingTask) {
-  const index = store.tasks.findIndex((item) => item.id === task.id)
-  if (index === -1) store.tasks.unshift(task)
-  else store.tasks.splice(index, 1, task)
+  store.rememberTask(task)
   if (!closed) current.value = task
 }
 

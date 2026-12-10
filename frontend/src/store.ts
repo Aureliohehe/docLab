@@ -1,17 +1,22 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api, json } from './api'
+import { api, json, message } from './api'
 import type { DocumentRecord, FolderRecord, ProcessingTask } from './api'
 
 export const useWorkspace = defineStore('workspace', () => {
+  const draftScope = ref('')
   const documents = ref<DocumentRecord[]>([])
   const folders = ref<FolderRecord[]>([])
   const tasks = ref<ProcessingTask[]>([])
+  const tasksError = ref('')
+  const tasksLoading = ref(false)
   let documentRequest = 0
   let documentVersion = 0
+  let taskVersion = 0
+  let taskRequest: Promise<void> | undefined
 
   async function initialize() {
-    await api('/workspace', { method: 'POST' })
+    draftScope.value = (await api<{ draft_scope: string }>('/workspace', { method: 'POST' })).draft_scope
     await Promise.all([refreshLibrary(), refreshTasks()])
   }
 
@@ -52,9 +57,50 @@ export const useWorkspace = defineStore('workspace', () => {
     documents.value = documents.value.filter((doc) => doc.id !== id)
   }
 
-  async function refreshTasks() {
-    tasks.value = await api<ProcessingTask[]>('/tasks')
+  function rememberTask(task: ProcessingTask) {
+    const existing = tasks.value.findIndex(({ id }) => id === task.id)
+    const previous = tasks.value[existing]
+    const active = (status: ProcessingTask['status']) => status === 'queued' || status === 'running'
+    if (previous && (!active(previous.status) && active(task.status) ||
+      previous.status === 'running' && task.status === 'queued' ||
+      previous.status === task.status && (previous.progress?.completed ?? 0) >= (task.progress?.completed ?? 0))) return
+    taskVersion++
+    if (existing === -1) tasks.value.unshift(task)
+    else tasks.value.splice(existing, 1, task)
   }
 
-  return { documents, folders, tasks, initialize, refreshLibrary, refreshDocuments, rememberDocument, updateDocument, removeDocument, refreshTasks }
+  function refreshTasks() {
+    if (taskRequest) return taskRequest
+    tasksLoading.value = true
+    taskRequest = (async () => {
+      try {
+        let version: number
+        let records: ProcessingTask[]
+        do {
+          version = taskVersion
+          records = await api<ProcessingTask[]>('/tasks')
+        } while (version !== taskVersion)
+        tasks.value = records
+        tasksError.value = ''
+      } catch (cause) {
+        tasksError.value = message(cause)
+        throw cause
+      } finally {
+        taskRequest = undefined
+        tasksLoading.value = false
+      }
+    })()
+    return taskRequest
+  }
+
+  async function actOnTask(id: string, action: 'cancel' | 'retry') {
+    const task = await api<ProcessingTask>('/tasks/' + encodeURIComponent(id) + '/' + action, { method: 'POST' })
+    rememberTask(task)
+    return task
+  }
+
+  return {
+    draftScope, documents, folders, tasks, tasksError, tasksLoading, initialize, refreshLibrary, refreshDocuments,
+    rememberDocument, updateDocument, removeDocument, refreshTasks, rememberTask, actOnTask,
+  }
 })

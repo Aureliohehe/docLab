@@ -17,7 +17,7 @@ const router = createRouter({
     { path: '/reader/:id', name: 'reader', component: () => import('./views/Reader.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (to, from) => to.name === 'tasks' && from.name === 'tasks' ? false : { top: 0 },
 })
 
 createApp(App).use(createPinia()).use(router).mount('#app')

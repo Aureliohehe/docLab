@@ -13,6 +13,8 @@ import { api, fileUrl, json, message } from '../api'
 import type { DocumentRecord, NoteRecord } from '../api'
 import { openPdf } from '../pdf'
 import { readingPosition, rememberReading } from '../reading'
+import { readerZoom, resumeReading } from '../browserPreferences'
+import TaskBell from '../components/TaskBell.vue'
 import { loadReaderMarks, saveReaderMarks } from '../readerMarks'
 import type { PageRect } from '../readerMarks'
 
@@ -27,7 +29,7 @@ const scrollArea = ref<HTMLDivElement>()
 const sheet = ref<HTMLDivElement>()
 const page = ref(1)
 const pageInput = ref('1')
-const zoom = ref<number | null>(null)
+const zoom = ref<number | null>(readerZoom.value === 'fit' ? null : Number(readerZoom.value) / 100)
 const shownZoom = ref(100)
 const width = ref(0)
 const loadingError = ref('')
@@ -202,16 +204,19 @@ function highlightSelection() {
 
 async function noteSelection() {
   if (!selected.value || savingQuote.value || selected.value.text.length > 500) return
-  const { text } = selected.value
+  const { text, rects } = selected.value
   const number = page.value
   savingQuote.value = true
   clearSelection()
   try {
-    const quote = text.replace(/[\\`*_{}\[\]<>!|]/g, '\\$&').split(/\r?\n/).map((line) => '> ' + line).join('\n')
     savedNote.value = await api<NoteRecord>('/notes', json('POST', {
       title: `第 ${number} 页摘录 · ${record.value?.name || 'PDF'}`.slice(0, 120),
       document_id: id,
-      body: `[第 ${number} 页](/reader/${id}?page=${number})\n\n${quote}`,
+      source: { page: number, text, rects: rects.slice(0, 150).map((rect) => {
+        const x = Math.max(0, Math.min(rect.x, 1))
+        const y = Math.max(0, Math.min(rect.y, 1))
+        return { x, y, width: Math.min(rect.width, 1 - x), height: Math.min(rect.height, 1 - y) }
+      }), chapter: activeChapter.value?.title.slice(0, 240) },
     }))
   } catch (cause) { notify.error(message(cause)) }
   finally { savingQuote.value = false }
@@ -305,6 +310,22 @@ let closed = false
 watch([page, zoom, width], () => { void render() })
 watch(page, (value) => { clearSelection(); pageInput.value = String(value); scrollArea.value?.scrollTo(0, 0) })
 watch(() => route.query.page, (value) => { if (value && pdf.value) jump(value) })
+const noteSource = ref<NoteRecord['sources'][number]>()
+watch(() => [route.query.note, route.query.source], async ([note, source], _, cleanup) => {
+  noteSource.value = undefined
+  if (typeof note !== 'string' || typeof source !== 'string' || !/^[a-f0-9]{32}$/.test(note)) return
+  const controller = new AbortController()
+  cleanup(() => controller.abort())
+  try {
+    const record = await api<NoteRecord>(`/notes/${note}`, { signal: controller.signal })
+    if (!controller.signal.aborted) noteSource.value = record.sources.find((entry) => entry.id === source && entry.document_id === id)
+  } catch { /* The requested PDF page is still available. */ }
+}, { immediate: true })
+watch([noteSource, page, rendering], async ([source, number, busy]) => {
+  if (!source?.rects.length || source.page !== number || busy) return
+  await nextTick()
+  sheet.value?.querySelector('.note-source-highlight')?.scrollIntoView({ block: 'center', inline: 'nearest' })
+}, { flush: 'post' })
 watch(assistantFocus, (value) => {
   if (value && !assistantOpen.value) togglePanel('assistant')
 }, { immediate: true })
@@ -322,7 +343,8 @@ function jump(value: unknown) {
 
 function restorePage() {
   if (jump(route.query.page)) return
-  if (!jump(readingPosition(id).page)) rememberReading(id, 1)
+  if (resumeReading.value === 'on' && jump(readingPosition(id).page)) return
+  rememberReading(id, 1)
 }
 
 function togglePanel(panel: 'outline' | 'assistant') {
@@ -567,6 +589,7 @@ onUnmounted(() => {
           <button class="icon-btn" aria-label="适应宽度" title="适应宽度" @click="zoom = null"><Maximize :size="16" /></button>
         </div>
         <div class="reader-utilities">
+          <TaskBell />
           <button class="icon-btn reader-save-page" title="书签" :aria-pressed="marks.bookmarks.includes(page)" aria-label="收藏当前页为书签" @click="toggleBookmark(page)"><Bookmark :size="17" :fill="marks.bookmarks.includes(page) ? 'currentColor' : 'none'" /></button>
           <details class="file-actions reader-menu" @focusout="closeReaderMenu" @keydown.esc.stop.prevent="dismissReaderMenu">
             <summary class="icon-btn" aria-label="更多阅读操作" title="更多阅读操作"><Ellipsis :size="18" /></summary>
@@ -662,6 +685,10 @@ onUnmounted(() => {
         <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || rendering }">
           <canvas ref="canvas" :aria-label="'PDF 第 ' + page + ' 页'"></canvas>
           <div class="reader-highlights" aria-hidden="true">
+            <template v-if="noteSource?.page === page">
+              <span v-for="(rect, index) in noteSource.rects" :key="index" class="note-source-highlight"
+                :style="{ left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%' }"></span>
+            </template>
             <template v-for="mark in marks.highlights" :key="mark.id">
               <template v-if="mark.page === page">
                 <span v-for="(rect, index) in mark.rects" :key="index" :style="{

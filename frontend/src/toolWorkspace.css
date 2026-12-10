@@ -92,11 +92,11 @@ button.tool-page-tile[aria-pressed="true"] { border-color: var(--focus); backgro
 .tool-task-link { font-size: 12px; }
 
 .tool-picker, .tool-next-dialog { width: min(520px, calc(100vw - 28px)); }
-.tool-picker-list { display: grid; gap: 4px; max-height: min(46vh, 372px); overflow: auto; padding: 3px; }
-.tool-picker-row { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; cursor: pointer; }
+.tool-picker-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; max-height: min(46vh, 372px); overflow: auto; padding: 3px; }
+.tool-picker-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px; border-radius: 6px; cursor: pointer; }
 .tool-picker-row:hover, .tool-picker-selected { background: var(--selected); }
 .tool-picker-row > span { display: grid; gap: 2px; min-width: 0; }
-.tool-picker-row input { flex: none; accent-color: var(--accent); }
+.tool-picker-row input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 .tool-picker-empty { padding-block: 12px; }
 .tool-picker .dialog-actions { align-items: center; }
 .tool-picker .dialog-actions > .muted { margin-inline-end: auto; font-size: 12px; }
@@ -142,3 +142,5 @@ button.tool-page-tile[aria-pressed="true"] { border-color: var(--focus); backgro
 @media (prefers-reduced-motion: reduce) {
   .tool-card, .tool-page-editor .page-thumbnail { transition: none; }
 }
+
+.tool-preview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }

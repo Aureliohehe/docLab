@@ -2,22 +2,25 @@ from uuid import NAMESPACE_URL, uuid5
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from .assistant import queue_document_index
 from .dependencies import owned, owner, session
 from .documents import pdf_name, store_pdf, view as document_view
-from .models import Artifact, Document, Task
+from .models import Artifact, Document, DocumentIndex, Task, timestamp
 from .pdf_worker import MAX_BYTES, MAX_PAGES
 from .schemas import TaskInput
-from .service import Problem, check_queue, page_groups
+from .service import ACTIVE_TASKS, Problem, check_queue, page_groups, task_sources
 
 router = APIRouter()
 
 
-def view(task: Task):
+def view(task: Task, service):
     return {"id": task.id, "operation": task.operation, "status": task.status, "error": task.error,
-            "created_at": task.created_at, "source_ids": task.parameters["documents"],
+            "created_at": task.created_at, "started_at": task.started_at, "finished_at": task.finished_at,
+            "source_ids": task.parameters["documents"], "source_documents": task.parameters.get("source_documents", []),
+            "progress": service.task_progress(task), "result": task.result,
             "document_id": task.parameters["documents"][0] if task.operation in ("index", "ocr") else None, "artifacts": [
                 {"id": artifact.id, "name": artifact.name, "size": artifact.size}
                 for artifact in task.artifacts
@@ -25,14 +28,40 @@ def view(task: Task):
 
 
 @router.get("/tasks")
-def tasks(key: str = Depends(owner), db: Session = Depends(session)):
-    query = select(Task).where(Task.workspace_id == key).order_by(Task.created_at.desc()).limit(100)
-    return {"data": [view(task) for task in db.scalars(query)]}
+def tasks(request: Request, key: str = Depends(owner), db: Session = Depends(session)):
+    recent = select(Task.id).where(Task.workspace_id == key).order_by(Task.created_at.desc(), Task.id.desc()).limit(100)
+    query = select(Task).where(Task.workspace_id == key, or_(Task.id.in_(recent), Task.status.in_(ACTIVE_TASKS)))
+    return {"data": [view(task, request.app.state.service)
+                     for task in db.scalars(query.order_by(Task.created_at.desc(), Task.id.desc()))]}
 
 
 @router.get("/tasks/{task_id}")
-def task(task_id: str, key: str = Depends(owner), db: Session = Depends(session)):
-    return {"data": view(owned(db, Task, key, task_id))}
+def task(task_id: str, request: Request, key: str = Depends(owner), db: Session = Depends(session)):
+    return {"data": view(owned(db, Task, key, task_id), request.app.state.service)}
+
+
+@router.get("/tasks/{task_id}/details")
+def task_details(task_id: str, request: Request, key: str = Depends(owner), db: Session = Depends(session)):
+    job = owned(db, Task, key, task_id)
+    data = view(job, request.app.state.service)
+    parameters = job.parameters
+    document_ids = data["source_ids"]
+    if not data["source_documents"]:
+        documents = {doc.id: doc for doc in db.scalars(select(Document).where(
+            Document.workspace_id == key, Document.id.in_(document_ids),
+        ))}
+        data["source_documents"] = task_sources([documents[item] for item in document_ids if item in documents])
+    if job.status == "succeeded" and data["result"] is None and data["document_id"]:
+        index = db.get(DocumentIndex, data["document_id"])
+        if index and index.task_id == job.id and index.indexed_at:
+            data["result"] = {"index_chunks": index.chunk_count}
+    data["details"] = {
+        "groups": [[page + 1 for page in group] for group in parameters.get("groups", [])],
+        "angle": parameters.get("angle") if job.operation == "rotate" else None,
+        "language": parameters.get("language"),
+        "retry_of": parameters.get("retry_of"),
+    }
+    return {"data": data}
 
 
 @router.post("/tasks", status_code=202)
@@ -51,7 +80,7 @@ def create_task(payload: TaskInput, request: Request, key: str = Depends(owner),
         if sum(doc.pages for doc in documents) > MAX_PAGES or sum(doc.size for doc in documents) > 2 * MAX_BYTES:
             raise Problem(422, "task_too_large", "单次任务限制为 500 页、80 MB。")
         ranges = payload.ranges.strip()
-        parameters = {"documents": payload.documents, "angle": payload.angle}
+        parameters = {"documents": payload.documents, "angle": payload.angle, "source_documents": task_sources(documents)}
         if payload.output_name is not None:
             if payload.operation != "merge":
                 raise Problem(422, "invalid_name", "目前仅合并 PDF 支持自定义产物名称。")
@@ -76,8 +105,51 @@ def create_task(payload: TaskInput, request: Request, key: str = Depends(owner),
         task = Task(workspace_id=key, operation=payload.operation, parameters={**parameters, "groups": groups})
         db.add(task)
         db.commit()
-        response = view(task)
+        response = view(task, service)
         service.executor.submit(service.run_task, task.id)
+        return {"data": response}
+
+
+@router.post("/tasks/{task_id}/cancel")
+def cancel_task(task_id: str, request: Request, key: str = Depends(owner), db: Session = Depends(session)):
+    service = request.app.state.service
+    with service.write_lock:
+        job = owned(db, Task, key, task_id)
+        if job.status == "queued":
+            job.status = "cancelled"
+            job.finished_at = timestamp()
+            db.commit()
+        elif job.status != "cancelled":
+            raise Problem(409, "task_not_queued", "仅排队中的任务可以取消。")
+        return {"data": view(job, service)}
+
+
+@router.post("/tasks/{task_id}/retry", status_code=202)
+def retry_task(task_id: str, request: Request, key: str = Depends(owner), db: Session = Depends(session)):
+    service = request.app.state.service
+    with service.write_lock:
+        original = owned(db, Task, key, task_id)
+        index_operation = original.operation in ("index", "ocr")
+        if original.status not in ("failed", "cancelled") and not (index_operation and original.status == "succeeded"):
+            raise Problem(409, "task_not_retryable", "当前任务状态无法重新执行。")
+        existing = db.scalar(select(Task).where(Task.workspace_id == key, Task.status.in_(ACTIVE_TASKS),
+                                                Task.parameters["retry_of"].as_string() == original.id))
+        if existing:
+            return {"data": view(existing, service)}
+        documents = [owned(db, Document, key, item) for item in original.parameters["documents"]]
+        if index_operation:
+            index = queue_document_index(request, db, key, documents[0], original.operation,
+                                         language=original.parameters.get("language"), retry_of=original.id)
+            return {"data": view(index.task, service)}
+        if original.operation == "png" and not request.app.state.capabilities["png"]:
+            raise Problem(503, "png_unavailable", "服务器需要安装 Poppler 才能导出 PNG。")
+        check_queue(db)
+        job = Task(workspace_id=key, operation=original.operation,
+                   parameters={**original.parameters, "source_documents": task_sources(documents), "retry_of": original.id})
+        db.add(job)
+        db.commit()
+        response = view(job, service)
+        service.executor.submit(service.run_task, job.id)
         return {"data": response}
 
 

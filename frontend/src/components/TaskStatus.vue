@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import type { ProcessingTask } from '../api'
-defineProps<{ status: ProcessingTask['status'] }>()
-const labels = { queued: '排队中', running: '处理中', succeeded: '已完成', failed: '失败' }
+import { Check, Circle, Clock3, LoaderCircle, X } from 'lucide-vue-next'
+import type { TaskStatus } from '../api'
+defineProps<{ status: TaskStatus }>()
+const states = {
+  queued: { label: '排队中', icon: Clock3 },
+  running: { label: '处理中', icon: LoaderCircle },
+  succeeded: { label: '已完成', icon: Check },
+  failed: { label: '失败', icon: X },
+  cancelled: { label: '已取消', icon: Circle },
+}
 </script>
-<template><span :class="['status', status]"><i></i>{{ labels[status] }}</span></template>
+<template><span :class="['status', 'task-status', status]"><component :is="states[status].icon" :size="12" aria-hidden="true" />{{ states[status].label }}</span></template>

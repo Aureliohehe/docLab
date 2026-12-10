@@ -17,15 +17,33 @@ export interface FolderRecord {
 
 export type Operation = 'merge' | 'split' | 'rotate' | 'extract' | 'text' | 'markdown' | 'png'
 
+export type TaskStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export type TaskSource = Pick<DocumentRecord, 'id' | 'name' | 'pages' | 'size'>
+
 export interface ProcessingTask {
   id: string
   operation: Operation | 'index' | 'ocr'
   document_id: string | null
   source_ids?: string[]
-  status: 'queued' | 'running' | 'succeeded' | 'failed'
+  source_documents?: TaskSource[]
+  status: TaskStatus
   error: string | null
   created_at: string
+  started_at?: string | null
+  finished_at?: string | null
+  progress?: { completed: number; total: number } | null
+  result?: {
+    processed_pages?: number
+    text_pages?: number
+    index_chunks?: number
+    ocr_pages?: number
+    output_pages?: number[]
+  } | null
   artifacts: { id: string; name: string; size: number }[]
+}
+
+export interface ProcessingTaskDetails extends ProcessingTask {
+  details: { groups: number[][]; angle: number | null; language: string | null; retry_of: string | null }
 }
 
 export class ApiError extends Error {
@@ -119,9 +137,9 @@ export type AnalysisEvent =
   | { kind: 'done'; answer_id?: string; conversation_id?: string }
 
 export async function streamAnalysis(id: string, input: AnalysisInput, destination: string, signal: AbortSignal,
-  onEvent: (event: AnalysisEvent) => void) {
+  onEvent: (event: AnalysisEvent) => void, revision?: string) {
   const response = await requestApi(`/documents/${id}/analysis`, {
-    ...json('POST', { ...input, consent_destination: destination }), signal,
+    ...json('POST', { ...input, consent_destination: destination, consent_model_revision: revision }), signal,
   })
   if (!response.ok) {
     const payload = await response.json().catch(() => null)
@@ -177,13 +195,30 @@ export interface SavedAnswer {
   created_at: string
 }
 
-export interface NoteRecord {
+export interface NoteSource {
+  id: string
+  document_id: string
+  page: number
+  text: string
+  chapter: string | null
+  rects: { x: number, y: number, width: number, height: number }[]
+}
+
+export interface NoteSummary {
   id: string
   title: string
-  body: string
   document_id: string | null
   answer_id: string | null
   updated_at: string
+  favorite: boolean
+  tags: string[]
+  origin: 'personal' | 'excerpt' | 'assistant'
+  excerpt: string
+}
+
+export interface NoteRecord extends Omit<NoteSummary, 'excerpt'> {
+  body: string
+  sources: NoteSource[]
 }
 
 export interface WorkspaceSettings {
@@ -192,8 +227,21 @@ export interface WorkspaceSettings {
   ocr_language: string | null
   ocr_max_pages: number
   storage: 'local'
+  version: string
   model: string | null
   destination: string | null
+  model_base_url: string | null
+  model_source: 'workspace' | 'deployment' | null
+  model_key_saved: boolean
+}
+
+export interface WorkspaceStorage {
+  documents: number
+  original_bytes: number
+  artifacts: number
+  artifact_bytes: number
+  indexed_documents: number
+  index_chunks: number
 }
 
 export const ocrNames: Record<string, string> = { eng: '英语', chi_sim: '简体中文', 'chi_sim+eng': '中英文混合' }

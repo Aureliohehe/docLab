@@ -1,39 +1,102 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { useTaskPolling } from '../taskPolling'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, RefreshCw, Search, X } from 'lucide-vue-next'
+import type { ProcessingTask, TaskStatus } from '../api'
 import { useWorkspace } from '../store'
-import TaskItem from '../components/TaskItem.vue'
+import { taskActive, taskSources, taskStatusNames } from '../tasks'
+import { operations, taskTool } from '../tools'
+import TaskDetails from '../components/TaskDetails.vue'
+import TaskTable from '../components/TaskTable.vue'
 
 const store = useWorkspace()
 const route = useRoute()
-const error = useTaskPolling()
-const filter = ref('')
-const visible = computed(() => filter.value ? store.tasks.filter((task) => task.status === filter.value) : store.tasks)
-const active = computed(() => visible.value.filter((task) => task.status === 'running' || task.status === 'queued'))
-const history = computed(() => visible.value.filter((task) => task.status !== 'running' && task.status !== 'queued'))
-watch(() => [route.query.selected, visible.value] as const, ([id]) => {
-  if (typeof id === 'string') document.getElementById(`task-${id}`)?.scrollIntoView({ block: 'nearest' })
-}, { flush: 'post', immediate: true })
+const router = useRouter()
+const search = ref('')
+const type = ref<ProcessingTask['operation'] | ''>('')
+const filter = ref<TaskStatus | ''>('')
+const page = ref(1)
+const pageSize = 12
+const types = [...operations, 'index', 'ocr'] as const
+const selected = computed(() => typeof route.query.selected === 'string' ? route.query.selected : undefined)
+const filtered = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return store.tasks.filter((task) => {
+    if (type.value && task.operation !== type.value || filter.value && task.status !== filter.value) return false
+    if (!query) return true
+    return [
+      taskTool(task.operation).name,
+      ...taskSources(task, store.documents).map(({ document }) => document?.name || ''),
+      ...task.artifacts.map(({ name }) => name),
+    ].some((value) => value.toLowerCase().includes(query))
+  })
+})
+const active = computed(() => filtered.value.filter(taskActive))
+const history = computed(() => filtered.value.filter((task) => !taskActive(task)))
+const pageCount = computed(() => Math.max(1, Math.ceil(history.value.length / pageSize)))
+const rows = computed(() => history.value.slice((page.value - 1) * pageSize, page.value * pageSize))
+const filtering = computed(() => Boolean(search.value.trim() || type.value || filter.value))
+
+watch([search, type, filter], () => { page.value = 1 })
+watch(pageCount, (value) => { page.value = Math.min(page.value, value) })
+
+function clearFilters() {
+  search.value = ''
+  type.value = ''
+  filter.value = ''
+}
+
+function open(id?: string) {
+  void router.replace({ query: { ...route.query, selected: id } })
+}
+
+function refresh() {
+  void store.refreshTasks().catch(() => {})
+}
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head"><div><h1>任务记录</h1></div>
-      <label class="task-filter"><select v-model="filter" aria-label="筛选任务状态"><option value="">所有状态</option><option value="queued">排队中</option><option value="running">处理中</option><option value="succeeded">已完成</option><option value="failed">失败</option></select></label>
+  <div class="page task-center">
+    <div class="page-head task-center-heading">
+      <div><h1>任务记录</h1><p>查看 PDF 处理、文档索引与 OCR 的进度和结果。</p></div>
+      <button type="button" class="button" :disabled="store.tasksLoading" @click="refresh"><RefreshCw :size="15" /> 刷新</button>
     </div>
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <div v-if="!store.tasks.length" class="empty inline-empty"><strong>暂无处理任务</strong><RouterLink class="button" to="/tools">打开文档工具</RouterLink></div>
-    <div v-else-if="!visible.length" class="empty inline-empty"><strong>没有符合条件的任务</strong><button class="button" @click="filter = ''">清除筛选</button></div>
-    <div v-else class="task-list">
-      <template v-for="group in [{ label: '正在处理', items: active }, { label: '历史记录', items: history }]" :key="group.label">
-        <section v-if="group.items.length" class="task-group" :aria-label="group.label">
-          <h2>{{ group.label }} <small>{{ group.items.length }}</small></h2>
-          <div class="task-rows">
-            <TaskItem v-for="task in group.items" :key="task.id" :task="task" :class="{ 'is-selected': route.query.selected === task.id }" />
-          </div>
-        </section>
+    <div class="task-center-toolbar" aria-label="任务筛选">
+      <label class="input-icon task-search"><Search :size="16" />
+        <input v-model="search" type="search" placeholder="搜索任务、文档或产物" aria-label="搜索任务、文档或产物" />
+      </label>
+      <select v-model="type" aria-label="筛选任务类型">
+        <option value="">所有类型</option><option v-for="item in types" :key="item" :value="item">{{ taskTool(item).name }}</option>
+      </select>
+      <select v-model="filter" aria-label="筛选任务状态">
+        <option value="">所有状态</option><option v-for="(label, status) in taskStatusNames" :key="status" :value="status">{{ label }}</option>
+      </select>
+      <button v-if="filtering" type="button" class="icon-btn" aria-label="清除任务筛选" title="清除筛选" @click="clearFilters"><X :size="16" /></button>
+    </div>
+    <p v-if="store.tasksError" class="error task-center-error" role="alert">{{ store.tasksError }} <button type="button" class="text-link" @click="refresh">重试</button></p>
+
+    <section class="task-center-group" aria-labelledby="active-task-heading">
+      <div class="task-group-heading"><h2 id="active-task-heading">进行中的任务</h2><span v-if="active.length">{{ active.length }} 项</span></div>
+      <TaskTable v-if="active.length" :tasks="active" label="进行中的任务" :selected="selected" active @open="open" />
+      <div v-else class="card task-active-empty"><CheckCircle2 :size="18" /> {{ filtering ? '没有符合筛选条件的进行中任务' : '暂无进行中的任务' }}</div>
+    </section>
+
+    <section class="task-center-group" aria-labelledby="task-history-heading">
+      <div class="task-group-heading"><h2 id="task-history-heading">历史记录</h2><span v-if="history.length">{{ history.length }} 项</span></div>
+      <template v-if="rows.length">
+        <TaskTable :tasks="rows" label="历史任务" :selected="selected" @open="open" />
+        <div v-if="pageCount > 1" class="task-pagination" aria-label="历史记录分页">
+          <span>第 {{ page }} / {{ pageCount }} 页</span>
+          <button type="button" class="icon-btn" aria-label="上一页历史任务" :disabled="page === 1" @click="page--"><ChevronLeft :size="17" /></button>
+          <button type="button" class="icon-btn" aria-label="下一页历史任务" :disabled="page === pageCount" @click="page++"><ChevronRight :size="17" /></button>
+        </div>
       </template>
-    </div>
+      <div v-else class="card task-history-empty">
+        <strong>{{ filtering ? '没有符合条件的历史任务' : '暂无历史任务' }}</strong>
+        <button v-if="filtering" type="button" class="button" @click="clearFilters">清除筛选</button>
+        <RouterLink v-else-if="!active.length" class="button" :to="{ name: 'tools' }">打开文档工具 <ArrowRight :size="15" /></RouterLink>
+      </div>
+    </section>
+    <TaskDetails :selected="selected" @open="open" @close="open()" />
   </div>
 </template>

@@ -51,10 +51,10 @@ def recognize(source, page, directory, language):
         image.unlink(missing_ok=True)
 
 
-def extract_pages(pdf, indexes, recognize_page=None, normalize=True):
+def extract_pages(pdf, indexes, recognize_page=None, normalize=True, progress=None):
     pages = []
     total = 0
-    for index in indexes:
+    for done, index in enumerate(indexes, 1):
         page = pdf.pages[index]
         text = (page.extract_text() or "").strip()
         if not text and recognize_page is not None:
@@ -66,6 +66,8 @@ def extract_pages(pdf, indexes, recognize_page=None, normalize=True):
             raise ValueError("正文超过 60 万字符，请先拆分文档。")
         if text:
             pages.append({"page_number": index + 1, "content": text})
+        if progress:
+            progress(done)
     if not pages:
         raise ValueError("没有提取到正文。扫描件可尝试 OCR。")
     return pages
@@ -84,28 +86,44 @@ def process(job):
         if operation == "inspect":
             return len(readers[0].pages)
         source = readers[0]
+        work = Path(job["output"])
+
+        def progress(done):
+            # Keep progress side-channel writes bounded for large documents.
+            total = len(source.pages)
+            if done != total and (done - 1) % max(1, total // 25):
+                return
+            update = work / ".progress.tmp"
+            update.write_text(json.dumps({"completed": done, "total": total}), encoding="utf-8")
+            update.replace(work / ".progress")
+
         if operation == "index":
-            return extract_pages(source, range(len(source.pages)))
+            pages = extract_pages(source, range(len(source.pages)), progress=progress)
+            return {"pages": pages, "processed_pages": len(source.pages)}
         if operation == "ocr":
-            output = Path(job["output"])
+            recognized = 0
 
             def recognize_page(number):
-                return recognize(job["sources"][0], number, output, job["language"])
+                nonlocal recognized
+                text = recognize(job["sources"][0], number, work, job["language"])
+                recognized += 1
+                return text
 
-            pages = extract_pages(source, range(len(source.pages)), recognize_page)
-            write_text(pages, output / "0.txt")
-            return pages
+            pages = extract_pages(source, range(len(source.pages)), recognize_page, progress=progress)
+            write_text(pages, work / "0.txt")
+            return {"pages": pages, "processed_pages": len(source.pages), "ocr_pages": recognized}
         if operation == "png":
             rasterize(job["sources"][0], job["groups"][0][0] + 1, Path(job["output"]) / "0")
-            return None
+            return {"output_pages": [1]}
         if operation in ("text", "markdown"):
             pages = extract_pages(source, job["groups"][0], normalize=False)
             extension = "md" if operation == "markdown" else "txt"
             write_text(pages, Path(job["output"]) / f"0.{extension}", markdown=operation == "markdown")
-            return None
+            return {"processed_pages": len(job["groups"][0]), "text_pages": len(pages)}
 
         selected = job["groups"]
         total_bytes = 0
+        output_pages = []
         for position, group in enumerate(selected if operation == "split" else [None]):
             writer = PdfWriter()
             try:
@@ -121,14 +139,15 @@ def process(job):
                         page = writer.add_page(source.pages[index], excluded_keys=("/Annots", "/AA"))
                         if operation == "rotate" and index in rotation:
                             page.rotate(job["angle"])
-                output = Path(job["output"]) / f"{position}.pdf"
+                output_pages.append(len(writer.pages))
+                output = work / f"{position}.pdf"
                 writer.write(output)
                 total_bytes += output.stat().st_size
                 if total_bytes > MAX_OUTPUT_BYTES:
                     raise ValueError("处理产物超出 120 MB 限制。")
             finally:
                 writer.close()
-        return None
+        return {"output_pages": output_pages}
 
 
 if __name__ == "__main__":

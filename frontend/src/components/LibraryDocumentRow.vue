@@ -15,6 +15,7 @@ const indexText = computed(() => {
   if (!index) return '未建立索引'
   if (index.status === 'queued' || index.status === 'running') return '索引处理中'
   if (index.status === 'failed') return '索引失败'
+  if (index.status === 'cancelled' && !index.chunk_count) return '未建立索引'
   if (!index.chunk_count) return '无可检索文本'
   return index.method === 'ocr' ? 'OCR 已索引' : '已建立索引'
 })

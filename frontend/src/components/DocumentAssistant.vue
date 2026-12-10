@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ArrowUpRight, BookOpen, ChevronDown, CircleCheck, FileSearch, FileText, History, LoaderCircle, MessageCircle, NotebookPen, PanelRight, PictureInPicture2, Plus, RefreshCw, ScanText, Send, Sparkles, Square, X } from 'lucide-vue-next'
 import { useRouter } from 'vue-router'
-import { api, dateLabel, json, message, ocrNames, streamAnalysis } from '../api'
+import { api, ApiError, dateLabel, json, message, ocrNames, streamAnalysis } from '../api'
 import type { AnalysisEvent, AnalysisInput, Conversation, Evidence, IndexStatus, NoteRecord, SavedAnswer, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { renderAnswer } from '../markdown'
@@ -15,7 +15,7 @@ const router = useRouter()
 const index = ref<IndexStatus>()
 const indexed = computed(() => Boolean(index.value?.chunk_count))
 const processing = computed(() => index.value?.status === 'running' || index.value?.status === 'queued')
-const config = ref<{ available: boolean; destination: string | null }>()
+const config = ref<{ available: boolean; destination: string | null; revision?: string }>()
 const indexError = ref('')
 const configError = ref('')
 const settingsError = ref('')
@@ -168,8 +168,9 @@ let closed = false
 async function loadConfig() {
   configError.value = ''
   try {
+    const previous = config.value
     config.value = await api('/assistant/config')
-    if (config.value?.destination !== approvedDestination.value) consent.value = false
+    if (config.value?.destination !== approvedDestination.value || config.value?.revision !== previous?.revision) consent.value = false
   } catch (cause) {
     configError.value = message(cause)
   }
@@ -269,13 +270,17 @@ async function execute(mode: AnalysisInput['mode'], local = false) {
       sources.value = result.sources
       if (!result.sources.length) notice.value = '没有找到匹配片段。试试文档中的专有名词，或切换到整份文档。'
     } else if (destination) {
-      await streamAnalysis(props.id, input, destination, controller.signal, append)
+      await streamAnalysis(props.id, input, destination, controller.signal, append, config.value?.revision)
     }
   } catch (cause) {
     if (!closed) {
       if (controller.signal.aborted) notice.value = local ? '已停止检索。' : '已停止生成。'
       else {
         error.value = message(cause)
+        if (cause instanceof ApiError && cause.code === 'model_destination_changed') {
+          consent.value = false
+          void loadConfig()
+        }
         if (output.value.length) notice.value = '以下为未完成的回答。'
       }
     }

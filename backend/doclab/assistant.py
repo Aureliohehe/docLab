@@ -14,10 +14,11 @@ from .dependencies import owned, owner, session
 from .evidence_ranking import cover_question_parts, rerank_candidates
 from .history import AnswerDraft, context, get_conversation, save_answer
 from .model_client import ModelFailure, answer_tokens
+from .workspace_models import resolve_model
 from .models import Document, DocumentChunk, DocumentIndex, Task
 from .question_evidence import EvidenceStatus, assess_question_evidence
 from .retrieval import evidence, relevant, summary_sample
-from .service import ACTIVE_TASKS, Problem, check_queue
+from .service import ACTIVE_TASKS, Problem, check_queue, task_sources
 from .settings import OCR_MAX_PAGES, preferences
 
 router = APIRouter()
@@ -37,6 +38,7 @@ class SearchInput(BaseModel):
 
 class AnalysisInput(SearchInput):
     consent_destination: str = Field(min_length=1, max_length=512)
+    consent_model_revision: str | None = Field(default=None, max_length=32)
     conversation_id: str | None = Field(default=None, max_length=32)
     mode: Literal["question", "summary", "explain", "translate"] = "question"
     selected_text: str | None = Field(default=None, min_length=1, max_length=500)
@@ -52,9 +54,12 @@ def index_state(index: DocumentIndex | None):
 
 
 @router.get("/assistant/config")
-def config(request: Request, _key: str = Depends(owner)):
-    model = request.app.state.model_config
-    return {"data": {"available": model is not None, "destination": model.destination if model else None}}
+def config(request: Request, key: str = Depends(owner), db: Session = Depends(session)):
+    model = resolve_model(request, db, key, credentials=False)
+    data = {"available": model is not None, "destination": model.destination if model else None}
+    if model and model.revision:
+        data["revision"] = model.revision
+    return {"data": data}
 
 
 @router.get("/documents/{document_id}/index")
@@ -70,31 +75,40 @@ def index_document(document_id: str, request: Request, method: Literal["text", "
     service = request.app.state.service
     with service.write_lock:
         doc = owned(db, Document, key, document_id)
-        index = db.get(DocumentIndex, doc.id)
-        if index and index.task.status in ACTIVE_TASKS:
-            return {"data": index_state(index)}
-        check_queue(db)
-        operation = "ocr" if method == "ocr" else "index"
-        parameters = {"documents": [doc.id]}
-        if method == "ocr":
-            language = preferences(request, key, db)["ocr_language"]
-            if not language:
-                raise Problem(503, "ocr_unavailable", "服务器尚未安装 OCR 依赖或语言包。")
-            if doc.pages > OCR_MAX_PAGES:
-                raise Problem(422, "ocr_too_large", f"OCR 每次最多识别 {OCR_MAX_PAGES} 页，请先拆分 PDF。")
-            parameters["language"] = language
-        task = Task(workspace_id=key, operation=operation, parameters=parameters)
-        db.add(task)
-        db.flush()
-        if index is None:
-            index = DocumentIndex(document_id=doc.id, task=task)
-            db.add(index)
-        else:
-            index.task = task
-        db.commit()
-        response = index_state(index)
-        service.executor.submit(service.run_task, task.id)
-        return {"data": response}
+        index = queue_document_index(request, db, key, doc, "ocr" if method == "ocr" else "index")
+        return {"data": index_state(index)}
+
+
+def queue_document_index(request, db, key, doc, operation, *, language=None, retry_of=None):
+    """Queue an index under the service write lock, keeping previous searchable text."""
+    service = request.app.state.service
+    index = db.get(DocumentIndex, doc.id)
+    if index and index.task.status in ACTIVE_TASKS:
+        if retry_of:
+            raise Problem(409, "index_in_progress", "这份文档已有索引任务正在处理。")
+        return index
+    check_queue(db)
+    parameters = {"documents": [doc.id], "source_documents": task_sources([doc])}
+    if retry_of:
+        parameters["retry_of"] = retry_of
+    if operation == "ocr":
+        options = preferences(request, key, db)
+        language = language or options["ocr_language"]
+        if language not in options["ocr_languages"]:
+            raise Problem(503, "ocr_unavailable", "此任务所需的 OCR 语言尚未启用。")
+        if doc.pages > OCR_MAX_PAGES:
+            raise Problem(422, "ocr_too_large", f"OCR 每次最多识别 {OCR_MAX_PAGES} 页，请先拆分文档。")
+        parameters["language"] = language
+    task = Task(workspace_id=key, operation=operation, parameters=parameters)
+    db.add(task)
+    if index is None:
+        index = DocumentIndex(document_id=doc.id, task=task)
+        db.add(index)
+    else:
+        index.task = task
+    db.commit()
+    service.executor.submit(service.run_task, task.id)
+    return index
 
 
 def select_evidence(doc: Document, payload: SearchInput, db: Session):
@@ -174,11 +188,11 @@ class CitationStream:
 def analysis(document_id: str, payload: AnalysisInput, request: Request,
              key: str = Depends(owner), db: Session = Depends(session)):
     doc = owned(db, Document, key, document_id)
-    model = request.app.state.model_config
+    model = resolve_model(request, db, key)
     if not model:
-        raise Problem(503, "ai_unavailable", "请在服务器配置模型后再使用 AI。")
-    if payload.consent_destination != model.destination:
-        raise Problem(409, "model_destination_changed", "模型服务地址发生变化，请刷新后确认发送范围。")
+        raise Problem(503, "ai_unavailable", "请在工作区设置中配置模型后再使用 AI。")
+    if payload.consent_destination != model.destination or payload.consent_model_revision != model.revision:
+        raise Problem(409, "model_destination_changed", "模型配置已变更，请重新确认发送范围。")
     if payload.conversation_id:
         get_conversation(db, doc.id, payload.conversation_id)
     previous = context(db, payload.conversation_id, payload.page) if payload.mode == "question" else []

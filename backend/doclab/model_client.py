@@ -3,6 +3,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import socket
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -27,6 +28,8 @@ class ModelConfig:
     destination: str
     model: str
     api_key: str = field(repr=False)
+    public_only: bool = False
+    revision: str | None = None
 
     @classmethod
     def from_env(cls):
@@ -34,8 +37,22 @@ class ModelConfig:
         model = os.environ.get("DOCLAB_AI_MODEL", "").strip()
         if not base and not model:
             return None
+        return cls.create(base, model, os.environ.get("DOCLAB_AI_API_KEY", ""))
+
+    @classmethod
+    def create(cls, base: str, model: str, key: str, *, trusted_endpoint=True, workspace=False, revision=None):
+        base = base.strip().rstrip("/")
+        model = model.strip()
+        if any(char.isspace() or ord(char) < 32 or char == "\\" for char in base) or "?" in base or "#" in base:
+            raise ValueError("Invalid model base URL.")
         parsed = urlsplit(base)
         host = parsed.hostname
+        try:
+            httpx.URL(base)
+            if parsed.port == 0:
+                raise ValueError("Invalid model port.")
+        except httpx.InvalidURL as error:
+            raise ValueError("Invalid model base URL.") from error
         try:
             local = host == "localhost" or (bool(host) and ipaddress.ip_address(host).is_loopback)
         except ValueError:
@@ -43,11 +60,39 @@ class ModelConfig:
         allowed_scheme = parsed.scheme == "https" or parsed.scheme == "http" and local
         if not model or not allowed_scheme or not host or parsed.username is not None or parsed.password is not None or parsed.query or parsed.fragment:
             raise ValueError("DocLab AI requires a model and an HTTPS base URL or loopback HTTP URL.")
-        return cls(base, f"{parsed.scheme}://{parsed.netloc}", model, os.environ.get("DOCLAB_AI_API_KEY", ""))
+        if not trusted_endpoint and parsed.scheme != "https":
+            raise ValueError("Workspace model endpoints require HTTPS or the deployment-approved endpoint.")
+        if any(not 33 <= ord(char) <= 126 for char in key):
+            raise ValueError("Invalid model credentials.")
+        return cls(base, base if workspace else f"{parsed.scheme}://{parsed.netloc}", model, key,
+                   public_only=not trusted_endpoint, revision=revision)
 
 
 class ModelFailure(Exception):
     pass
+
+
+async def model_connection(config: ModelConfig):
+    url = httpx.URL(config.base_url + "/chat/completions")
+    if not config.public_only:
+        return url, {}, {}
+    if url.scheme != "https":
+        raise ModelFailure("请使用公网 HTTPS 地址，或联系管理员重新授权此模型地址。")
+    try:
+        records = await asyncio.get_running_loop().getaddrinfo(url.host, url.port or 443, type=socket.SOCK_STREAM)
+        addresses = list(dict.fromkeys(ipaddress.ip_address(record[4][0]) for record in records))
+    except (OSError, ValueError) as error:
+        raise ModelFailure("无法解析模型服务地址。") from error
+    for address in addresses:
+        normalized = getattr(address, "ipv4_mapped", None) or address
+        if not normalized.is_global or normalized.is_multicast or normalized.is_reserved:
+            raise ModelFailure("工作区模型需要使用公网 HTTPS 地址，内网地址须由部署方预先配置。")
+        if normalized.version == 6 and (normalized.sixtofour or normalized.teredo or normalized not in ipaddress.ip_network("2000::/3")):
+            raise ModelFailure("模型地址使用了不受支持的网络地址转换。")
+    if not addresses:
+        raise ModelFailure("无法解析模型服务地址。")
+    # Dial the checked IP while preserving certificate verification and the original virtual host.
+    return url.copy_with(host=str(addresses[0])), {"Host": url.netloc.decode("ascii")}, {"sni_hostname": url.raw_host.decode("ascii")}
 
 
 async def sse_data(response: httpx.Response) -> AsyncIterator[str]:
@@ -89,8 +134,9 @@ async def answer_tokens(config: ModelConfig, question: str, sources: list[dict],
     finish_reason = None
     try:
         async with asyncio.timeout(75):
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=8), trust_env=False) as client:
-                async with client.stream("POST", config.base_url + "/chat/completions", headers=headers, json=body) as response:
+            url, endpoint_headers, extensions = await model_connection(config)
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30, connect=8), trust_env=False, follow_redirects=False) as client:
+                async with client.stream("POST", url, headers={**headers, **endpoint_headers}, extensions=extensions, json=body) as response:
                     response.raise_for_status()
                     if "text/event-stream" not in response.headers.get("content-type", "").lower():
                         raise ModelFailure("模型服务没有返回 SSE 流，请检查兼容接口。")

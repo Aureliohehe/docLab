@@ -11,7 +11,7 @@ docker compose up --build --wait
 docker compose ps
 ```
 
-访问 <http://127.0.0.1:8080>。可在项目根目录的本地 `.env` 设置 `DOCLAB_PORT`、`DOCLAB_AI_BASE_URL`、`DOCLAB_AI_MODEL` 和 `DOCLAB_AI_API_KEY`。默认使用名为 `workspace` 的 Compose 卷，容器路径为 `/data`。停止或重建服务时应保留卷。镜像包含 Poppler、Tesseract 及英中语言包。后端以非 root 用户和单工作进程启动，部署时自动应用数据库迁移。
+访问 <http://127.0.0.1:8080>。可在项目根目录的本地 `.env` 设置 `DOCLAB_PORT`、`DOCLAB_AI_BASE_URL`、`DOCLAB_AI_MODEL`、`DOCLAB_AI_API_KEY` 和 `DOCLAB_AI_ALLOWED_BASE_URLS`。默认使用名为 `workspace` 的 Compose 卷，容器路径为 `/data`。停止或重建服务时应保留卷。镜像包含 Poppler、Tesseract 及英中语言包。后端以非 root 用户和单工作进程启动，部署时自动应用数据库迁移。
 
 若在容器内访问同一主机上的模型，使用容器可以访问的地址并按模型配置要求提供 HTTPS。容器内的 `127.0.0.1` 指向 DocLab 容器自身。
 
@@ -37,7 +37,7 @@ export DOCLAB_STATIC_DIR="$(pwd)/frontend/dist"
 (cd backend && uv run --no-dev python -m doclab.backup /path/to/doclab-backup /path/to/doclab-restore)
 ```
 
-工具使用 SQLite Backup API 并复制与数据库记录相匹配的文件。如果后端仍持有数据目录锁，命令会拒绝备份。用 `DOCLAB_DATA_DIR=/path/to/doclab-restore` 启动恢复副本，在原浏览器和访问地址核对文档、笔记和下载产物。备份目录包含文档及分析内容，应按资料本身的保密要求存放。浏览器 Cookie 和环境变量中的模型凭据分别保存在浏览器及运行配置中。 [SQLite Backup API](https://www.sqlite.org/backup.html)
+工具使用 SQLite Backup API 并复制与数据库记录相匹配的文件。如果后端仍持有数据目录锁，命令会拒绝备份。用 `DOCLAB_DATA_DIR=/path/to/doclab-restore` 启动恢复副本，在原浏览器和访问地址核对文档、笔记和下载产物。备份目录包含文档及分析内容，应按资料本身的保密要求存放。备份会保留数据目录中的工作区模型加密密钥文件 `.doclab-model-key`，请仅向可信管理员开放备份。浏览器 Cookie 和部署默认模型的凭据分别保存在浏览器及运行配置中。 [SQLite Backup API](https://www.sqlite.org/backup.html)
 
 Compose 部署先运行 `docker compose stop doclab`。创建私有的新备份目录，再用 `docker compose cp doclab:/data/. /path/to/doclab-backup` 复制已停止服务的数据。可按上面的原生步骤在新的数据目录中恢复，先行验证副本。恢复到 Compose 时，可给新实例使用独立的 Compose 项目和端口，将已验证的数据目录绑定到 `/data`，并让容器用户 `10001:10001` 拥有读写权限。确认恢复结果后再切换服务地址。
 

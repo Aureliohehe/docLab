@@ -45,22 +45,9 @@ uv run python tests/pdf_fixture.py /tmp/doclab-demo.pdf "DocLab Course Research"
 
 打开 PDF 后点击阅读器工具栏的「文档助手」，选择「建立索引」。索引生成后，可在当前页或整份文档查找原文。检索通过本地稀疏词项向量匹配中英文，无需模型服务。点击检索结果的页码即可跳页。
 
-在后端启动前设置以下环境变量，启用问答和总结。基址保留服务前缀（例如 `/v1`）。DocLab 会自动拼接 `/chat/completions`。本机 loopback 服务可以使用 HTTP，其他地址使用 HTTPS。
+在「设置 → AI 模型服务」填写 OpenAI 兼容接口基址、模型 ID 和 API Key，点击「测试连接」，测试成功后点击「保存配置」。接口基址应保留服务前缀（例如 `/v1`），DocLab 会拼接 `/chat/completions`。测试只发送固定测试短句。工作区分别保存自己的模型配置，密钥在服务端加密保存，页面只显示是否已保存。更换接口地址时需输入该地址对应的密钥。
 
-```bash
-export DOCLAB_AI_BASE_URL="https://your-provider.example/v1"
-export DOCLAB_AI_MODEL="your-chat-model"
-# 如服务要求密钥，在后端环境设置 DOCLAB_AI_API_KEY。
-uv run uvicorn doclab.main:app --host 127.0.0.1 --port 8000
-```
-
-如果终端已经设置 `DEEPSEEK_API_KEY`，可以使用已实测的 `deepseek-flash`。在启动后端或运行 `docker compose up` 前，执行以下配置。密钥保留在进程环境中。 [DeepSeek API 文档](https://api-docs.deepseek.com/)
-
-```bash
-export DOCLAB_AI_BASE_URL="https://api.deepseek.com"
-export DOCLAB_AI_MODEL="deepseek-flash"
-export DOCLAB_AI_API_KEY="${DEEPSEEK_API_KEY:?请先设置 DEEPSEEK_API_KEY}"
-```
+工作区可以连接公网 HTTPS 接口。使用本机模型、内网模型或采用特殊 DNS 转发的部署时，由服务管理员设置 `DOCLAB_AI_ALLOWED_BASE_URLS`，以英文逗号分隔预先授权的完整接口基址。现有 `DOCLAB_AI_BASE_URL`、`DOCLAB_AI_MODEL` 和 `DOCLAB_AI_API_KEY` 仍可提供部署默认模型。工作区保存自己的配置后使用该配置，也可单独停用模型服务。
 
 界面显示目标服务地址。确认后，提问发送问题和最多 8 个检索片段，续问时附带同一范围内最近两轮问答。总结最多发送 12 个片段，长文档均匀抽样并显示覆盖范围。选区解释和翻译仅发送经索引校验的本页选区，最多 500 个字符。生成完成的回答及引用写入 SQLite，可在「会话历史」回放。
 

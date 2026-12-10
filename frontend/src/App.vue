@@ -6,7 +6,12 @@ import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
 import UploadDialog from './components/UploadDialog.vue'
-import { dark } from './theme'
+import TaskBell from './components/TaskBell.vue'
+import TaskAlerts from './components/TaskAlerts.vue'
+import { useTaskPolling } from './taskPolling'
+import { taskActive } from './tasks'
+import { dark, toggleTheme } from './theme'
+import './taskCenter.css'
 
 const router = useRouter()
 const route = useRoute()
@@ -26,6 +31,8 @@ const nav = [
 ]
 const current = computed(() => route.name === 'reader' ? '文档阅读' : nav.find((item) => item.name === route.name)?.label)
 const workspaceState = computed(() => ready.value ? '本地工作区' : error.value ? '连接失败' : '正在连接')
+useTaskPolling(() => ready.value && !document.hidden, undefined,
+  () => route.name === 'tasks' || store.tasks.some(taskActive) ? 1200 : 4000)
 
 function search() {
   void router.push({ name: 'library', query: { focus: 'search' } }).then(() => {
@@ -67,6 +74,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
 <template>
   <NConfigProvider :theme="dark ? darkTheme : null" :locale="zhCN" :theme-overrides="{ common: { primaryColor: '#16725b' } }">
     <NMessageProvider>
+      <TaskAlerts v-if="ready" />
       <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
       <div class="shell" :class="{ 'reading-shell': route.name === 'reader', 'home-shell': route.name === 'home' }">
         <aside class="workspace-sidebar">
@@ -81,7 +89,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
             </RouterLink>
           </nav>
           <div class="sidebar-bottom">
-            <button class="theme-button" type="button" :aria-label="dark ? '切换浅色' : '切换深色'" :title="dark ? '切换浅色' : '切换深色'" @click="dark = !dark">
+            <button class="theme-button" type="button" :aria-label="dark ? '切换浅色' : '切换深色'" :title="dark ? '切换浅色' : '切换深色'" @click="toggleTheme">
               <component :is="dark ? Sun : Moon" :size="17" /> <span>{{ dark ? '切换浅色' : '切换深色' }}</span>
             </button>
             <div class="local-status"><ShieldCheck :size="18" /><span>{{ workspaceState }}</span><i v-if="ready"></i></div>
@@ -93,10 +101,13 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
             <span class="mobile-location">{{ current }}</span>
             <div class="top-actions">
               <button class="search-trigger" aria-label="搜索文档 ⌘ / Ctrl K" aria-keyshortcuts="Control+K Meta+K" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
-              <button v-if="route.name !== 'home' || !ready" class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
+              <div class="topbar-utilities">
+                <TaskBell v-if="ready" />
+                <button v-if="route.name !== 'home' || !ready" class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
+              </div>
             </div>
           </header>
-          <main id="main-content" ref="mainContent" tabindex="-1" :class="['main-content', { 'reader-content': route.name === 'reader' }]">
+          <main id="main-content" ref="mainContent" tabindex="-1" :class="['main-content', { 'reader-content': route.name === 'reader', 'notes-content': ready && route.name === 'notes' }]">
             <RouterView v-if="ready" :key="route.path" />
             <div v-else-if="error" class="empty card">
               <h1>无法打开工作区</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>

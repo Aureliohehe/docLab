@@ -68,6 +68,9 @@ class Task(Base):
     status: Mapped[str] = mapped_column(String(12), default="queued")
     error: Mapped[str | None] = mapped_column(String(240))
     created_at: Mapped[str] = mapped_column(String(40), default=timestamp)
+    started_at: Mapped[str | None] = mapped_column(String(40))
+    finished_at: Mapped[str | None] = mapped_column(String(40))
+    result: Mapped[dict | None] = mapped_column(JSON)
     artifacts: Mapped[list["Artifact"]] = relationship(lazy="selectin", order_by="Artifact.position")
 
 
@@ -138,9 +141,22 @@ class Note(Base):
     title: Mapped[str] = mapped_column(String(120))
     body: Mapped[str] = mapped_column(String)
     updated_at: Mapped[str] = mapped_column(String(40), default=timestamp)
+    favorite: Mapped[bool] = mapped_column(Boolean, default=False)
+    tags: Mapped[list | None] = mapped_column(JSON)
+    sources: Mapped[list | None] = mapped_column(JSON)
+    origin: Mapped[str | None] = mapped_column(String(12))
 
 
 class WorkspaceSettings(Base):
     __tablename__ = "workspace_settings"
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), primary_key=True)
     ocr_language: Mapped[str] = mapped_column(String(16))
+
+
+class WorkspaceModel(Base):
+    __tablename__ = "workspace_models"
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True)
+    revision: Mapped[str] = mapped_column(String(32), default=identifier)
+    base_url: Mapped[str | None] = mapped_column(String(500))
+    model: Mapped[str | None] = mapped_column(String(160))
+    encrypted_key: Mapped[str | None] = mapped_column(String)

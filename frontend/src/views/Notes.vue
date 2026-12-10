@@ -1,169 +1,513 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { ArrowUpRight, Download, NotebookPen, Plus, Save, Search, Trash2 } from 'lucide-vue-next'
-import { noteMarkdown } from '../markdown'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import {
+  ArrowUpRight, Bold, BookOpen, Check, ChevronDown, Code2, Download, FileText, Heading2, Image,
+  Italic, List, ListChecks, NotebookPen, PanelLeft, Plus, Quote, Search, Star, Table2, Trash2,
+} from 'lucide-vue-next'
 import { api, dateLabel, json, message } from '../api'
-import type { NoteRecord } from '../api'
+import type { NoteRecord, NoteSource, NoteSummary } from '../api'
 import { useWorkspace } from '../store'
+import NotePdfPane from '../components/NotePdfPane.vue'
+import NoteWriting from '../components/NoteWriting.vue'
+import '../notes.css'
 
-type NoteSummary = Omit<NoteRecord, 'body'>
+interface Draft {
+  title: string
+  body: string
+  document_id: string | null
+  favorite: boolean
+  tags: string[]
+}
+interface LocalDraft { draft: Draft, base: string | null, createId?: string }
+
 const route = useRoute()
 const router = useRouter()
 const store = useWorkspace()
 const notes = ref<NoteSummary[]>([])
-const loaded = ref<NoteRecord>()
-const title = ref('')
-const body = ref('')
-const documentId = ref('')
-const error = ref('')
-const info = ref('')
+const record = ref<NoteRecord>()
+const draft = ref<Draft>()
+const baseline = ref('')
+const conflict = ref<LocalDraft>()
 const loading = ref(true)
 const saving = ref(false)
-const showSource = ref(true)
-const showPreview = ref(true)
+const loadError = ref('')
+const saveError = ref('')
 const search = ref('')
-const selectedId = computed(() => typeof route.query.id === 'string' ? route.query.id : '')
-const visibleNotes = computed(() => notes.value.filter((note) => (!route.query.document || note.document_id === route.query.document)
-  && note.title.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
-const html = computed(() => noteMarkdown.render(body.value))
-const initialDocument = computed(() => typeof route.query.document === 'string' ? route.query.document : '')
-const dirty = computed(() => title.value !== (loaded.value?.title ?? '') || body.value !== (loaded.value?.body ?? '')
-  || documentId.value !== (loaded.value ? loaded.value.document_id ?? '' : initialDocument.value))
+const category = ref<'all' | 'document' | 'independent' | 'favorite'>('all')
+const sort = ref('recent')
+const tag = ref('')
+const editingTags = ref(false)
+const tagInput = ref('')
+const nav = ref(true)
+const navWidth = ref(276)
+const mode = ref<'live' | 'source' | 'split'>('live')
+const writer = ref<InstanceType<typeof NoteWriting>>()
+const scroll = ref<HTMLElement>()
+const titleInput = ref<HTMLInputElement>()
+const imageInput = ref<HTMLInputElement>()
+const pdf = ref<{ id: string, page: number, source?: NoteSource }>()
+const toolError = ref('')
+const documentFilter = computed(() => typeof route.query.document === 'string' ? route.query.document : '')
+const docById = computed(() => new Map(store.documents.map((doc) => [doc.id, doc])))
+const linkedDocument = computed(() => draft.value?.document_id ? docById.value.get(draft.value.document_id) : undefined)
+const pdfDocument = computed(() => pdf.value ? docById.value.get(pdf.value.id) : undefined)
+const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== baseline.value)
+const tags = computed(() => [...new Set(notes.value.flatMap((item) => item.tags))].sort((a, b) => a.localeCompare(b, 'zh')))
+const visibleNotes = computed(() => {
+  const needle = search.value.toLocaleLowerCase().trim()
+  return notes.value.filter((item) => {
+    if (documentFilter.value && item.document_id !== documentFilter.value) return false
+    const associated = item.document_id || item.origin !== 'personal'
+    if (category.value === 'document' && !associated || category.value === 'independent' && associated ||
+        category.value === 'favorite' && !item.favorite || tag.value && !item.tags.includes(tag.value)) return false
+    const name = item.document_id ? docById.value.get(item.document_id)?.name : ''
+    return [item.title, item.excerpt, name, ...item.tags].some((value) => value?.toLocaleLowerCase().includes(needle))
+  }).sort((a, b) => sort.value === 'title' ? a.title.localeCompare(b.title, 'zh') : b.updated_at.localeCompare(a.updated_at))
+})
+const categories = [
+  { id: 'all', label: '全部笔记' }, { id: 'document', label: '文档笔记' },
+  { id: 'independent', label: '独立笔记' }, { id: 'favorite', label: '收藏' },
+] as const
+const formats = [
+  { label: '二级标题', icon: Heading2, prefix: '## ', suffix: '', sample: '小标题' },
+  { label: '粗体', icon: Bold, prefix: '**', suffix: '**', sample: '粗体文字' },
+  { label: '斜体', icon: Italic, prefix: '*', suffix: '*', sample: '斜体文字' },
+  { label: '列表', icon: List, prefix: '- ', suffix: '', sample: '列表项' },
+  { label: '任务清单', icon: ListChecks, prefix: '- [ ] ', suffix: '', sample: '待办事项' },
+  { label: '引用', icon: Quote, prefix: '> ', suffix: '', sample: '引用内容' },
+  { label: '代码块', icon: Code2, prefix: '```\n', suffix: '\n```', sample: '代码' },
+  { label: '插入表格', icon: Table2, prefix: '| ', suffix: ' | 列 2 |\n| --- | --- |\n| 内容 | 内容 |', sample: '列 1' },
+  { label: '数学公式', icon: null, prefix: '$', suffix: '$', sample: 'E=mc^2' },
+]
+
+let draftKey = ''
+let createId: string | undefined
+let focusNew = false
+let timer: number | undefined
+let request: Promise<void> | undefined
 let generation = 0
+let leaving = false
+let disposed = false
+let ignoringRoute = false
 
-function guard() {
-  return !dirty.value || window.confirm('放弃尚未保存的笔记修改？')
+function key(id?: string) {
+  return `doclab:note-draft:${store.draftScope}:${id ?? 'new:' + documentFilter.value}`
 }
-
-function beforeUnload(event: BeforeUnloadEvent) {
-  if (dirty.value) {
-    event.preventDefault()
-    event.returnValue = ''
-  }
+function fromRecord(item?: NoteRecord): Draft {
+  return { title: item?.title ?? '', body: item?.body ?? '', document_id: item?.document_id ?? (item ? null : documentFilter.value || null),
+    favorite: item?.favorite ?? false, tags: item?.tags ?? [] }
 }
-
-onBeforeRouteLeave(guard)
-onBeforeRouteUpdate((to, from) => to.query.id === from.query.id && to.query.document === from.query.document || guard())
-onMounted(() => window.addEventListener('beforeunload', beforeUnload))
-onUnmounted(() => window.removeEventListener('beforeunload', beforeUnload))
-
-function setDraft(item?: NoteRecord) {
-  loaded.value = item
-  title.value = item?.title ?? ''
-  body.value = item?.body ?? ''
-  documentId.value = item ? item.document_id ?? '' : initialDocument.value
-}
-
-async function refresh() {
-  const run = ++generation
-  error.value = ''
-  info.value = ''
-  loading.value = true
+function persist() {
+  if (!draftKey || !draft.value) return true
   try {
-    const [items, current] = await Promise.all([
-      api<NoteSummary[]>('/notes'),
-      selectedId.value ? api<NoteRecord>(`/notes/${selectedId.value}`) : Promise.resolve(undefined),
-    ])
+    if (dirty.value) localStorage.setItem(draftKey, JSON.stringify({ draft: draft.value, base: record.value?.updated_at ?? null, createId }))
+    else if (!conflict.value) localStorage.removeItem(draftKey)
+    return true
+  } catch { return false }
+}
+function clearDraft(key: string) {
+  try { localStorage.removeItem(key) } catch { /* Storage may be unavailable. */ }
+}
+function restoreLocal() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(draftKey) ?? 'null') as LocalDraft | null
+    if (!saved?.draft || typeof saved.draft.body !== 'string' || typeof saved.draft.title !== 'string' ||
+        !Array.isArray(saved.draft.tags) || !saved.draft.tags.every((item) => typeof item === 'string')) return
+    if (saved.base === (record.value?.updated_at ?? null)) {
+      draft.value = saved.draft
+      if (saved.createId && /^[a-f0-9]{32}$/.test(saved.createId)) createId = saved.createId
+    }
+    else conflict.value = saved
+  } catch { /* An invalid cache cannot replace the server note. */ }
+}
+function updateList(item: NoteRecord) {
+  const { body, sources, ...metadata } = item
+  const summary = { ...metadata, excerpt: (body || sources[0]?.text || '').slice(0, 600).replace(/\[([^\]]+)\]\([^\s)]+\)/g, '$1')
+    .replace(/^[>#*-]+\s*/gm, '').replace(/\s+/g, ' ').trim().slice(0, 160) }
+  notes.value = [summary, ...notes.value.filter(({ id }) => id !== item.id)]
+}
+
+async function load() {
+  const run = ++generation
+  window.clearTimeout(timer)
+  loadError.value = ''
+  saveError.value = ''
+  toolError.value = ''
+  loading.value = true
+  editingTags.value = false
+  pdf.value = undefined
+  draft.value = undefined
+  conflict.value = undefined
+  record.value = undefined
+  draftKey = ''
+  createId = undefined
+  try {
+    const items = await api<NoteSummary[]>('/notes')
     if (run !== generation) return
     notes.value = items
-    setDraft(current)
+    const chosen = typeof route.query.id === 'string' ? route.query.id
+      : route.query.draft ? undefined : items.find((item) => !documentFilter.value || item.document_id === documentFilter.value)?.id
+    const item = chosen ? await api<NoteRecord>(`/notes/${chosen}`) : undefined
+    if (run !== generation) return
+    record.value = item
+    if (item || route.query.draft || localStorageDraftExists(key())) {
+      draftKey = key(item?.id)
+      draft.value = fromRecord(item)
+      baseline.value = JSON.stringify(draft.value)
+      restoreLocal()
+    } else {
+      baseline.value = ''
+    }
+    scroll.value?.scrollTo(0, 0)
   } catch (cause) {
-    if (run === generation) error.value = message(cause)
+    if (run === generation) loadError.value = message(cause)
   } finally {
-    if (run === generation) loading.value = false
+    if (run === generation) {
+      loading.value = false
+      if (focusNew && draft.value) await focusTitle()
+    }
   }
 }
 
-watch(() => [route.query.id, route.query.document], refresh, { immediate: true })
+function localStorageDraftExists(key: string) {
+  try { return !!localStorage.getItem(key) } catch { return false }
+}
 
-async function save() {
-  if (!title.value.trim() || saving.value) return
-  error.value = ''
-  saving.value = true
-  const id = loaded.value?.id
-  try {
-    const result = await api<NoteRecord>(id ? `/notes/${id}` : '/notes', json(id ? 'PATCH' : 'POST', {
-      title: title.value.trim(), body: body.value, document_id: documentId.value || null,
-    }))
-    setDraft(result)
-    notes.value = [result, ...notes.value.filter((item) => item.id !== result.id)]
-    if (!id) await router.replace({ name: 'notes', query: { id: result.id, document: route.query.document } })
-    info.value = '笔记已保存。'
-  } catch (cause) {
-    error.value = message(cause)
-  } finally {
-    saving.value = false
+function save() {
+  window.clearTimeout(timer)
+  if (request) return request
+  if (!draft.value || !dirty.value || conflict.value) return Promise.resolve()
+  if (!record.value && !draft.value.title.trim() && !draft.value.body.trim() && !draft.value.tags.length && !draft.value.favorite) return Promise.resolve()
+  const snapshot = JSON.stringify(draft.value)
+  const payload = { ...draft.value, title: draft.value.title.trim() || '无标题笔记' }
+  const id = record.value?.id
+  if (!id) {
+    createId ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    persist()
   }
+  const oldKey = draftKey
+  saving.value = true
+  saveError.value = ''
+  request = (async () => {
+    try {
+      const result = await api<NoteRecord>(id ? `/notes/${id}` : '/notes', json(id ? 'PATCH' : 'POST', id ? payload : { ...payload, client_id: createId }))
+      if (disposed) {
+        if (snapshot === JSON.stringify(draft.value)) clearDraft(oldKey)
+        else {
+          draftKey = key(result.id)
+          baseline.value = JSON.stringify(fromRecord(result))
+          record.value = result
+          if (persist() && oldKey !== draftKey) clearDraft(oldKey)
+        }
+        return
+      }
+      updateList(result)
+      record.value = result
+      baseline.value = JSON.stringify(fromRecord(result))
+      if (JSON.stringify(draft.value) === snapshot && baseline.value === JSON.stringify(payload)) draft.value = fromRecord(result)
+      draftKey = key(result.id)
+      if (persist() && oldKey !== draftKey) clearDraft(oldKey)
+      if (!id && !leaving) {
+        ignoringRoute = true
+        try { await router.replace({ name: 'notes', query: { id: result.id, document: documentFilter.value || undefined } }) }
+        finally { ignoringRoute = false }
+      }
+    } catch (cause) { saveError.value = message(cause) }
+    finally {
+      saving.value = false
+      request = undefined
+      if (!disposed && !leaving && !saveError.value && dirty.value) schedule()
+    }
+  })()
+  return request
+}
+
+function schedule() {
+  window.clearTimeout(timer)
+  timer = window.setTimeout(() => { void save() }, 700)
+}
+watch(draft, () => {
+  if (!dirty.value || loading.value || conflict.value) return
+  persist()
+  if (!leaving) schedule()
+}, { deep: true, flush: 'post' })
+
+async function beforeSwitch() {
+  if (ignoringRoute) return true
+  leaving = true
+  window.clearTimeout(timer)
+  try {
+    if (request) await request
+    if (dirty.value && !saveError.value) await save()
+    return !dirty.value || !!conflict.value || persist() || window.confirm('浏览器无法保留未同步的修改。仍要离开这篇笔记吗？')
+  } finally { leaving = false }
+}
+onBeforeRouteLeave(beforeSwitch)
+onBeforeRouteUpdate(beforeSwitch)
+watch(() => [route.query.id, route.query.document, route.query.draft], () => {
+  if (!ignoringRoute) void load()
+}, { immediate: true })
+
+function beforeUnload(event: BeforeUnloadEvent) {
+  if (!dirty.value || conflict.value) return
+  if (persist()) return
+  event.preventDefault()
+  event.returnValue = ''
+}
+
+function shortcuts(event: KeyboardEvent) {
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+    event.preventDefault()
+    void save()
+  }
+}
+const windowSmall = () => window.matchMedia('(max-width: 720px)').matches
+onMounted(() => {
+  nav.value = !windowSmall()
+  window.addEventListener('keydown', shortcuts)
+  window.addEventListener('beforeunload', beforeUnload)
+})
+onUnmounted(() => {
+  disposed = true
+  if (!conflict.value) persist()
+  window.clearTimeout(timer)
+  window.removeEventListener('keydown', shortcuts)
+  window.removeEventListener('beforeunload', beforeUnload)
+})
+
+async function focusTitle() {
+  focusNew = false
+  if (windowSmall()) nav.value = false
+  await nextTick()
+  titleInput.value?.focus()
+}
+
+async function newNote() {
+  focusNew = true
+  if (!route.query.draft || record.value) {
+    const failure = await router.push({ name: 'notes', query: { draft: '1', document: documentFilter.value || undefined } })
+    if (failure) focusNew = false
+  }
+  if (!loading.value && focusNew && draft.value) await focusTitle()
+}
+function resolveConflict(useDraft: boolean) {
+  if (!conflict.value) return
+  if (useDraft) draft.value = conflict.value.draft
+  else clearDraft(draftKey)
+  conflict.value = undefined
 }
 
 async function remove() {
-  if (!loaded.value || !window.confirm('删除这篇笔记？')) return
+  if (!record.value || !window.confirm('删除这篇笔记？')) return
+  window.clearTimeout(timer)
   try {
-    await api(`/notes/${loaded.value.id}`, { method: 'DELETE' })
-    setDraft()
-    await router.replace({ name: 'notes', query: { document: route.query.document } })
-  } catch (cause) {
-    error.value = message(cause)
-  }
+    if (request) await request
+    window.clearTimeout(timer)
+    await api(`/notes/${record.value.id}`, { method: 'DELETE' })
+    clearDraft(draftKey)
+    draft.value = undefined
+    await router.replace({ name: 'notes', query: { document: documentFilter.value || undefined } })
+  } catch (cause) { toolError.value = message(cause) }
 }
 
 function exportNote() {
-  const url = URL.createObjectURL(new Blob([body.value], { type: 'text/markdown;charset=utf-8' }))
+  if (!draft.value) return
+  const sources = (record.value?.sources ?? []).map((source) => {
+    const document = docById.value.get(source.document_id)
+    const name = document?.name || '原文档案'
+    const label = `第 ${source.page} 页`
+    const page = document ? `[${label}](/reader/${source.document_id}?page=${source.page})` : label
+    return `- ${name} · ${page}${source.chapter ? ' · ' + source.chapter : ''}\n\n`
+      + source.text.split('\n').map((line) => '> ' + line).join('\n')
+  })
+  const references = sources.length ? '\n\n## 原文引用\n\n' + sources.join('\n\n') : ''
+  const url = URL.createObjectURL(new Blob([draft.value.body + references], { type: 'text/markdown;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
-  link.download = `${title.value.trim().replace(/[\\/:*?"<>|]/g, '-') || '笔记'}.md`
+  link.download = `${draft.value.title.trim().replace(/[\\/:*?"<>|]/g, '-') || '笔记'}.md`
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function addTags() {
+  if (!draft.value) return
+  const incoming = tagInput.value.split(/[,，]/).map((item) => item.trim().slice(0, 24)).filter(Boolean)
+  draft.value.tags = [...new Set([...draft.value.tags, ...incoming])].slice(0, 12)
+  tagInput.value = ''
+  editingTags.value = false
+}
+function showPdf(documentId: string, source?: NoteSource) {
+  if (!docById.value.has(documentId)) return
+  pdf.value = { id: documentId, page: source?.page ?? 1, source }
+}
+function resizeLeft(event: PointerEvent) {
+  if (!(event.buttons & 1)) return
+  const container = (event.currentTarget as HTMLElement).parentElement
+  if (container) navWidth.value = Math.max(220, Math.min(340, event.clientX - container.getBoundingClientRect().left))
+}
+function resizeKey(event: KeyboardEvent) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  navWidth.value = Math.min(340, Math.max(220, navWidth.value + (event.key === 'ArrowLeft' ? -12 : 12)))
+}
+
+function insertImage(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  toolError.value = ''
+  if (file.size > 24_000 || !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+    toolError.value = '请选择不超过 24 KB 的 PNG、JPEG、GIF 或 WebP 图片。'
+    return
+  }
+  const reader = new FileReader()
+  const startingNote = draftKey
+  reader.onload = () => {
+    if (startingNote !== draftKey || typeof reader.result !== 'string') return
+    if ((draft.value?.body.length ?? 0) + reader.result.length + 12 > 50_000) {
+      toolError.value = '笔记空间不足，无法插入图片。'
+      return
+    }
+    void writer.value?.insert('![', `](${reader.result})`, '图片说明')
+  }
+  reader.onerror = () => { toolError.value = '无法读取图片。' }
+  reader.readAsDataURL(file)
 }
 </script>
 
 <template>
-  <div class="page">
-    <div class="page-head">
-      <div><h1>知识笔记</h1></div>
-      <RouterLink v-if="route.query.document" class="button" :to="{ name: 'notes' }">全部笔记</RouterLink>
-    </div>
-    <div class="notes-layout">
-      <aside class="notes-list" aria-label="笔记列表">
-        <RouterLink class="button" :to="{ name: 'notes', query: { document: route.query.document } }"><Plus :size="16" /> 新建笔记</RouterLink>
-        <label class="input-icon"><Search :size="15" /><input v-model="search" type="search" placeholder="搜索笔记标题" aria-label="搜索笔记标题" /></label>
-        <p v-if="!visibleNotes.length && !loading" class="muted">{{ search.trim() ? '没有匹配的笔记。' : '暂无笔记。' }}</p>
-        <RouterLink v-for="note in visibleNotes" :key="note.id" class="note-link" :class="{ selected: note.id === selectedId }"
-          :to="{ name: 'notes', query: { id: note.id, document: route.query.document } }">
-          <NotebookPen :size="16" /><span><strong>{{ note.title }}</strong><small>{{ dateLabel(note.updated_at) }}</small></span>
+  <div class="notes-workspace" :style="{ '--notes-width': navWidth + 'px' }">
+    <aside v-if="nav" class="notes-nav" aria-label="笔记列表">
+      <div class="notes-nav-head">
+        <div><h1>知识笔记</h1><button type="button" class="icon-btn" aria-label="收起笔记列表" title="收起笔记列表" @click="nav = false"><PanelLeft :size="17" /></button></div>
+        <button type="button" class="button primary" @click="newNote"><Plus :size="16" /> 新建笔记</button>
+      </div>
+      <div class="notes-nav-controls">
+        <label class="input-icon"><Search :size="15" /><input v-model="search" type="search" placeholder="搜索标题、摘要或标签" aria-label="搜索笔记" /></label>
+        <div class="notes-categories" role="group" aria-label="笔记分类">
+          <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category === item.id" @click="category = item.id">{{ item.label }}</button>
+        </div>
+        <RouterLink v-if="documentFilter" class="text-link" :to="{ name: 'notes' }">清除文档筛选</RouterLink>
+        <div class="notes-list-meta">
+          <span>{{ visibleNotes.length }} 条笔记</span>
+          <select v-if="tags.length" v-model="tag" aria-label="筛选笔记标签">
+            <option value="">全部标签</option><option v-for="item in tags" :key="item" :value="item">{{ item }}</option>
+          </select>
+          <select v-model="sort" aria-label="笔记排序"><option value="recent">最近更新</option><option value="title">按标题</option></select>
+        </div>
+      </div>
+      <div class="notes-nav-list">
+        <p v-if="!visibleNotes.length && !loading" class="muted">{{ search || category !== 'all' || tag ? '没有匹配的笔记。' : '在这里浏览你的笔记与文档摘录。' }}</p>
+        <RouterLink v-for="item in visibleNotes" :key="item.id" class="notes-entry" :class="{ selected: record?.id === item.id }"
+          :aria-current="record?.id === item.id ? 'page' : undefined"
+          @click="windowSmall() && (nav = false)"
+          :to="{ name: 'notes', query: { id: item.id, document: documentFilter || undefined } }">
+          <div class="notes-entry-title"><strong>{{ item.title }}</strong><Star v-if="item.favorite" :size="13" fill="currentColor" /></div>
+          <p v-if="item.excerpt">{{ item.excerpt }}</p>
+          <div class="notes-entry-meta">
+            <span :title="item.document_id ? docById.get(item.document_id)?.name : undefined">{{ item.document_id ? docById.get(item.document_id)?.name ?? '文档笔记' : item.origin === 'personal' ? '独立笔记' : '来源文档已移除' }}</span>
+            <time :datetime="item.updated_at">{{ dateLabel(item.updated_at) }}</time>
+          </div>
+          <div v-if="item.tags.length" class="notes-entry-tags"><span v-for="label in item.tags" :key="label">{{ label }}</span></div>
         </RouterLink>
-      </aside>
-      <section class="note-editor">
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <p v-if="loading" class="muted" role="status">正在读取笔记…</p>
-        <template v-else>
-          <form class="note-form" @submit.prevent="save">
-            <div class="note-fields">
-              <label class="field">笔记标题<input v-model="title" required maxlength="120" placeholder="输入标题" /></label>
-              <label class="field">关联文档<select v-model="documentId" aria-label="关联文档"><option value="">无关联文档</option><option v-for="document in store.documents" :key="document.id" :value="document.id">{{ document.name }}</option></select></label>
-            </div>
-            <div class="note-actions">
-              <button class="button primary" :disabled="saving || !title.trim()"><Save :size="16" /> 保存笔记</button>
-              <button type="button" class="button" :disabled="!body.trim()" @click="exportNote"><Download :size="16" /> 导出 Markdown</button>
-              <RouterLink v-if="documentId" :to="{ name: 'reader', params: { id: documentId } }" class="button">打开原文 <ArrowUpRight :size="15" /></RouterLink>
-              <button v-if="loaded" type="button" class="icon-btn danger-icon" aria-label="删除笔记" @click="remove"><Trash2 :size="17" /></button>
-              <span v-if="dirty || info" class="muted" role="status">{{ dirty ? '有未保存的修改' : info }}</span>
-            </div>
-            <div class="note-actions note-views">
-              <button type="button" class="button" :aria-pressed="showSource" :class="{ selected: showSource }" :disabled="showSource && !showPreview" @click="showSource = !showSource">编辑</button>
-              <button type="button" class="button" :aria-pressed="showPreview" :class="{ selected: showPreview }" :disabled="showPreview && !showSource" @click="showPreview = !showPreview">预览</button>
-            </div>
-            <div class="note-panes">
-              <textarea v-if="showSource" v-model="body" maxlength="50000" aria-label="Markdown 正文" placeholder="在此编写 Markdown…" />
-              <div v-if="showPreview" class="markdown-preview markdown-body" aria-label="Markdown 预览">
-                <p v-if="!html" class="muted">预览随输入更新。</p>
-                <div v-else v-html="html"></div>
-              </div>
-            </div>
-          </form>
+      </div>
+    </aside>
+    <div v-if="nav" class="notes-divider" role="separator" tabindex="0" aria-label="调整笔记列表宽度"
+      aria-orientation="vertical" :aria-valuenow="navWidth" :aria-valuemin="220" :aria-valuemax="340"
+      @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resizeLeft" @keydown="resizeKey"></div>
+    <section class="notes-writing" aria-label="笔记工作区">
+      <header class="notes-toolbar">
+        <button v-if="!nav" type="button" class="icon-btn" aria-label="展开笔记列表" title="展开笔记列表" @click="nav = true"><PanelLeft :size="17" /></button>
+        <h1 v-if="!nav && !draft" class="notes-toolbar-title">知识笔记</h1>
+        <template v-if="draft">
+          <label class="notes-mode"><select v-model="mode" aria-label="笔记编辑模式">
+            <option value="live">实时编辑</option><option value="source">Markdown 源码</option><option value="split">双栏预览</option>
+          </select><ChevronDown :size="13" /></label>
+          <div class="notes-format" role="group" aria-label="正文格式">
+            <button v-for="format in formats" :key="format.label" type="button" class="icon-btn" :aria-label="format.label" :title="format.label"
+              @pointerdown.prevent @click="writer?.insert(format.prefix, format.suffix, format.sample)">
+              <component :is="format.icon" v-if="format.icon" :size="16" /><span v-else>∑</span>
+            </button>
+            <button type="button" class="icon-btn" aria-label="插入图片" title="插入图片" @click="imageInput?.click()"><Image :size="16" /></button>
+            <input ref="imageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden @change="insertImage" />
+          </div>
+          <div class="notes-tools">
+            <span class="notes-save-state" role="status">
+              <template v-if="saveError">保存失败</template>
+              <template v-else-if="saving">正在保存…</template>
+              <template v-else-if="dirty">待保存</template>
+              <template v-else-if="record"><Check :size="14" /> 已保存</template>
+            </span>
+            <button type="button" class="icon-btn" aria-label="导出 Markdown" title="导出 Markdown" :disabled="!draft.body && !record?.sources.length" @click="exportNote"><Download :size="17" /></button>
+            <button v-if="record" type="button" class="icon-btn danger-icon" aria-label="删除笔记" title="删除笔记" @click="remove"><Trash2 :size="16" /></button>
+          </div>
         </template>
-      </section>
-    </div>
+      </header>
+
+      <div ref="scroll" class="notes-scroll">
+        <div v-if="loading" class="notes-empty muted" role="status">正在读取笔记…</div>
+        <div v-else-if="loadError" class="notes-empty"><p class="error" role="alert">{{ loadError }}</p><button class="button" @click="load">重新加载</button></div>
+        <div v-else-if="!draft" class="notes-empty">
+          <span class="notes-empty-icon"><NotebookPen :size="25" /></span>
+          <h2>开启一篇笔记</h2><p class="muted">记录阅读心得，或在 PDF 阅读器中摘录原文。</p>
+          <button type="button" class="button primary" @click="newNote"><Plus :size="16" /> 新建笔记</button>
+        </div>
+        <article v-else class="notes-article" :class="{ 'notes-article-split': mode === 'split' }">
+          <p v-if="saveError" class="error note-feedback" role="alert">{{ saveError }} <button class="text-link" type="button" @click="save">重试保存</button></p>
+          <p v-if="toolError" class="error note-feedback" role="alert">{{ toolError }}</p>
+          <div v-if="conflict" class="note-feedback" role="status">
+            有一份本地草稿，工作区内的笔记已更新。
+            <button class="text-link" type="button" @click="resolveConflict(true)">恢复本地草稿</button>
+            <button class="text-link" type="button" @click="resolveConflict(false)">保留工作区版本</button>
+          </div>
+          <input ref="titleInput" v-model="draft.title" class="notes-title" maxlength="120" aria-label="笔记标题" placeholder="无标题笔记" />
+          <div class="notes-properties">
+            <span v-if="record?.origin === 'assistant'" class="note-kind">包含 AI 生成内容</span>
+            <span v-else-if="record?.origin === 'excerpt'" class="note-kind">文档摘录</span>
+            <RouterLink v-if="linkedDocument" class="notes-property-link" :to="{ name: 'reader', params: { id: linkedDocument.id } }">
+              <FileText :size="15" /><span>{{ linkedDocument.name }}</span><ArrowUpRight :size="13" />
+            </RouterLink>
+            <label class="notes-property-edit">
+              <span>{{ linkedDocument ? '更换关联' : '关联文档' }}</span>
+              <select v-model="draft.document_id" aria-label="关联文档"><option :value="null">无关联文档</option>
+                <option v-for="doc in store.documents" :key="doc.id" :value="doc.id">{{ doc.name }}</option></select>
+              <ChevronDown :size="12" />
+            </label>
+            <button v-if="linkedDocument" type="button" class="notes-property-edit" @click="showPdf(linkedDocument.id, record?.sources.find((source) => source.document_id === linkedDocument?.id))">
+              <BookOpen :size="15" /> 对照原文
+            </button>
+            <button type="button" class="notes-property-edit notes-favorite" :aria-pressed="draft.favorite" @click="draft.favorite = !draft.favorite">
+              <Star :size="15" :fill="draft.favorite ? 'currentColor' : 'none'" /> 收藏
+            </button>
+          </div>
+          <div class="notes-tags">
+            <button v-for="label in draft.tags" :key="label" type="button" :aria-label="'移除标签 ' + label"
+              @click="draft.tags = draft.tags.filter((item) => item !== label)">{{ label }} <span aria-hidden="true">×</span></button>
+            <form v-if="editingTags" @submit.prevent="addTags">
+              <input v-model="tagInput" maxlength="120" aria-label="笔记标签" placeholder="输入标签，逗号分隔" />
+              <button type="submit">添加</button><button type="button" @click="editingTags = false">取消</button>
+            </form>
+            <button v-else-if="draft.tags.length < 12" type="button" class="notes-add-tag" @click="editingTags = true"><Plus :size="13" /> 添加标签</button>
+          </div>
+          <NoteWriting ref="writer" v-model="draft.body" :mode="mode" />
+          <section v-if="record?.sources.length" class="note-sources" aria-label="原文引用">
+            <h2>原文引用</h2>
+            <div v-for="source in record.sources" :key="source.id" class="note-source-card">
+              <header><span><FileText :size="16" />{{ docById.get(source.document_id)?.name ?? '来源文档已移除' }}</span><span>第 {{ source.page }} 页</span></header>
+              <blockquote>{{ source.text }}</blockquote>
+              <footer><span>{{ source.chapter }}</span><div v-if="docById.has(source.document_id)">
+                <button type="button" class="text-link" @click="showPdf(source.document_id, source)">对照此页</button>
+                <RouterLink class="text-link" :to="{ name: 'reader', params: { id: source.document_id }, query: { page: source.page, note: record.id, source: source.id } }">
+                  定位原文 <ArrowUpRight :size="14" /></RouterLink>
+              </div></footer>
+            </div>
+          </section>
+        </article>
+      </div>
+    </section>
+    <NotePdfPane v-if="pdf && pdfDocument" :document-id="pdf.id" :document-name="pdfDocument.name" :page="pdf.page"
+      :source="pdf.source" :note-id="record?.id" @page="pdf && (pdf.page = $event)" @close="pdf = undefined" />
   </div>
 </template>

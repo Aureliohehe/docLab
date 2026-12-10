@@ -8,7 +8,6 @@ import type { DocumentRecord, IndexStatus, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { pageOperations, tools } from '../tools'
 import { readingPosition } from '../reading'
-import { useTaskPolling } from '../taskPolling'
 import DocumentCover from '../components/DocumentCover.vue'
 import TaskItem from '../components/TaskItem.vue'
 
@@ -36,9 +35,8 @@ const recent = computed(() => store.documents.map((doc) => {
   return { ...doc, opened, page: page && page <= doc.pages ? page : null, date: opened ? new Date(opened).toISOString() : doc.created_at }
 }).sort((a, b) => b.opened - a.opened || Number(Boolean(b.page)) - Number(Boolean(a.page))).slice(0, 4))
 const active = computed(() => store.tasks.some((task) => task.status === 'queued' || task.status === 'running'))
-const taskOrder = { running: 0, queued: 0, failed: 1, succeeded: 1 }
+const taskOrder = { running: 0, queued: 0, failed: 1, succeeded: 1, cancelled: 1 }
 const tasks = computed(() => [...store.tasks].sort((a, b) => taskOrder[a.status] - taskOrder[b.status]).slice(0, 4))
-const pollingError = useTaskPolling(() => active.value)
 const indexTasks = computed(() => recent.value.map(({ id }) => {
   const task = store.tasks.find((item) => (item.operation === 'index' || item.operation === 'ocr') && item.document_id === id)
   return [id, task?.id, task?.status].join(':')
@@ -206,7 +204,7 @@ function dismissMenu(event: KeyboardEvent) {
         <h2 id="recent-activity">{{ active ? '处理队列与活动' : '最近活动' }}</h2>
         <RouterLink class="text-link" to="/tasks">全部任务 <ArrowRight :size="14" /></RouterLink>
       </div>
-      <p v-if="pollingError" class="error" role="alert">{{ pollingError }}</p>
+      <p v-if="store.tasksError" class="error" role="alert">{{ store.tasksError }}</p>
       <div class="task-rows"><TaskItem v-for="task in tasks" :key="task.id" :task="task" compact /></div>
     </section>
 

@@ -21,6 +21,7 @@ from .models import Workspace
 from .pdf_worker import MAX_BYTES
 from .service import Problem, WorkspaceService
 from .web import WebApp
+from .workspace_models import open_model_cipher
 
 PROJECT = Path(__file__).resolve().parents[1]
 
@@ -82,6 +83,13 @@ def create_app(data_dir: Path | None = None):
                     command.upgrade(config, "head")
                 app.state.capabilities = settings.detect_capabilities()
                 app.state.model_config = ModelConfig.from_env()
+                allowed = os.environ.get("DOCLAB_AI_ALLOWED_BASE_URLS", "").split(",")
+                app.state.approved_model_bases = {
+                    ModelConfig.create(base, "endpoint", "").base_url for base in allowed if base.strip()
+                }
+                if app.state.model_config:
+                    app.state.approved_model_bases.add(app.state.model_config.base_url)
+                app.state.model_cipher = open_model_cipher(root)
                 app.state.model_slots = asyncio.Semaphore(2)
                 app.state.service = WorkspaceService(root, sessionmaker(engine, expire_on_commit=False))
                 try:
@@ -128,7 +136,7 @@ def create_app(data_dir: Path | None = None):
                                 secure=os.environ.get("DOCLAB_SECURE_COOKIE") == "1",
                                 max_age=60 * 60 * 24 * 365)
         response.headers["Cache-Control"] = "no-store"
-        return {"data": {"mode": "local"}}
+        return {"data": {"mode": "local", "draft_scope": workspace_key("doclab-drafts:" + token)[:32]}}
 
     api.include_router(documents.router)
     api.include_router(tasks.router)

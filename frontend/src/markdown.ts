@@ -34,7 +34,27 @@ function math(markdown: ReturnType<typeof MarkdownIt>) {
   return markdown
 }
 
-export const noteMarkdown = math(new MarkdownIt({ html: false }).disable('image'))
+export const noteMarkdown = math(new MarkdownIt({ html: false }))
+const imageRenderer = noteMarkdown.renderer.rules.image!
+noteMarkdown.renderer.rules.image = (tokens, index, options, env, self) => {
+  const token = tokens[index]
+  const src = String(token.attrGet('src') ?? '')
+  if (/^\/api\/artifacts\/[a-f0-9]{32}\/file\?download=false$/.test(src)
+    || /^data:image\/(?:png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)) {
+    token.attrSet('loading', 'lazy')
+    return imageRenderer(tokens, index, options, env, self)
+  }
+  return noteMarkdown.utils.escapeHtml(self.renderInlineAsText(token.children || [], options, env) || '图片')
+}
+noteMarkdown.core.ruler.after('inline', 'note_checklists', ({ tokens }) => {
+  for (const [index, token] of tokens.entries()) {
+    const first = token.children?.[0]
+    if (tokens[index - 2]?.type !== 'list_item_open' || first?.type !== 'text') continue
+    const match = /^\[([ xX])\]\s/.exec(first.content)
+    if (!match) continue
+    first.content = (match[1] === ' ' ? '☐ ' : '☑ ') + first.content.slice(match[0].length)
+  }
+})
 math(assistantMarkup)
 assistantMarkup.inline.ruler.before('text', 'citation', (state, silent) => {
   if (state.src[state.pos] !== citationStart) return false
@@ -57,4 +77,20 @@ export function renderAnswer(parts: Array<string | Evidence>) {
     ? part.replace(/[\uE000\uE001]/g, '')
     : `${citationStart}\uE000${index}${citationEnd}`).join('')
   return assistantMarkup.render(input, { parts })
+}
+
+export function noteBlocks(source: string, offset = 0) {
+  const starts = [0]
+  for (const line of source.matchAll(/\n/g)) starts.push(line.index + 1)
+  const env = {}
+  const tokens = noteMarkdown.parse(source, env)
+  return tokens.flatMap((token, index) => {
+    if (token.level !== 0 || !token.map || token.hidden || token.nesting < 0) return []
+    const [first, last] = token.map
+    const start = starts[first]
+    let end = starts[last] ?? source.length
+    if (source[end - 1] === '\n') end--
+    const closing = token.nesting === 1 ? tokens.findIndex((entry, i) => i > index && entry.level === 0 && entry.nesting === -1) : index
+    return [{ start: offset + start, end: offset + end, html: noteMarkdown.renderer.render(tokens.slice(index, closing + 1), noteMarkdown.options, env) }]
+  })
 }

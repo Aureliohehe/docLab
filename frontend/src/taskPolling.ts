@@ -2,7 +2,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import { message } from './api'
 import { useWorkspace } from './store'
 
-export function useTaskPolling(shouldRefresh = () => true, refresh?: () => Promise<void>) {
+export function useTaskPolling(shouldRefresh = () => true, refresh?: () => Promise<void>, delay = () => 1200) {
   const store = useWorkspace()
   const error = ref('')
   let timer: ReturnType<typeof setTimeout>
@@ -18,7 +18,7 @@ export function useTaskPolling(shouldRefresh = () => true, refresh?: () => Promi
         error.value = message(cause)
       }
     }
-    if (!stopped) timer = setTimeout(poll, 1200)
+    if (!stopped) timer = setTimeout(poll, delay())
   }
 
   onMounted(poll)

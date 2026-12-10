@@ -7,6 +7,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+from .workspace_models import MODEL_KEY_FILE
+
 
 def snapshot(source: Path, destination: Path):
     source = source.resolve(strict=True)
@@ -29,6 +31,11 @@ def snapshot(source: Path, destination: Path):
                 if original.execute("PRAGMA quick_check").fetchone() != ("ok",):
                     raise ValueError("The source SQLite integrity check failed.")
                 original.backup(backup)
+                model_key = source / MODEL_KEY_FILE
+                if model_key.is_file():
+                    target = destination / MODEL_KEY_FILE
+                    shutil.copyfile(model_key, target)
+                    target.chmod(0o600)
                 for table, directory in (("documents", "originals"), ("artifacts", "artifacts")):
                     folder = destination / directory
                     folder.mkdir()

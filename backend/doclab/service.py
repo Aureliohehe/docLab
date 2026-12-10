@@ -38,6 +38,10 @@ def check_queue(db):
         raise Problem(429, "queue_full", "处理队列已满，请稍后再试。")
 
 
+def task_sources(documents):
+    return [{"id": doc.id, "name": doc.name, "pages": doc.pages, "size": doc.size} for doc in documents]
+
+
 def page_groups(ranges: str, pages: int):
     groups: list[list[int]] = []
     if len(ranges) > 256:
@@ -67,7 +71,7 @@ class WorkspaceService:
         # The app holds the data directory lock during recovery.
         with sessions.begin() as db:
             db.execute(update(Task).where(Task.status.in_(ACTIVE_TASKS)).values(
-                status="failed", error="服务已重启，请重新提交任务。"
+                status="failed", error="服务已重启，请重新提交任务。", finished_at=timestamp()
             ))
         self.clean_staging()
         self.executor = ThreadPoolExecutor(max_workers=1)
@@ -123,14 +127,16 @@ class WorkspaceService:
     def run_task(self, task_id: str):
         work = self.staging / task_id
         try:
-            with self.sessions.begin() as db:
+            with self.write_lock, self.sessions.begin() as db:
                 task = db.get(Task, task_id)
+                if not task or task.status != "queued":
+                    return
                 task.status = "running"
+                task.started_at = timestamp()
                 operation = task.operation
                 parameters = task.parameters
             sources = [str(self.originals / doc_id) for doc_id in parameters["documents"]]
-            if operation != "index":
-                work.mkdir()
+            work.mkdir()
             result = self.pdf({**parameters, "operation": operation, "sources": sources, "output": str(work)})
             outputs = {
                 "ocr": ["ocr.txt"], "text": ["text.txt"], "markdown": ["markdown.md"], "png": ["page.png"],
@@ -151,14 +157,19 @@ class WorkspaceService:
                         cleanup.callback(target.unlink, missing_ok=True)
                         db.add(Artifact(id=artifact_id, task_id=task_id, position=position, name=name, size=size))
                     if operation in ("index", "ocr"):
-                        self.replace_index(db, parameters["documents"][0], result, operation)
-                    db.get(Task, task_id).status = "succeeded"
+                        result["index_chunks"] = self.replace_index(db, parameters["documents"][0],
+                                                                   result.pop("pages"), operation)
+                    task = db.get(Task, task_id)
+                    task.result = result
+                    task.status = "succeeded"
+                    task.finished_at = timestamp()
                 cleanup.pop_all()
         except Exception as error:
             with self.sessions.begin() as db:
                 task = db.get(Task, task_id)
                 task.status = "failed"
                 task.error = error.message if isinstance(error, Problem) else "处理失败，请重新提交。"
+                task.finished_at = timestamp()
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
@@ -171,3 +182,16 @@ class WorkspaceService:
         index.chunk_count = len(chunks)
         index.indexed_at = timestamp()
         index.method = operation
+        return len(chunks)
+
+    def task_progress(self, task):
+        if task.status != "running" or task.operation not in ("index", "ocr"):
+            return None
+        try:
+            with (self.staging / task.id / ".progress").open("rb") as stream:
+                data = json.loads(stream.read(128))
+            if 1 <= data["completed"] <= data["total"] <= MAX_PAGES:
+                return data
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return None

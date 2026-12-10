@@ -98,10 +98,14 @@ def test_isolation_and_validation(setup):
     client, pdf, app = setup
     document_id = upload(client, pdf)["id"]
     result = task(client, "extract", [document_id], "1")
+    usage = client.get("/api/settings/storage").json()["data"]
+    assert usage == {"documents": 1, "original_bytes": pdf.stat().st_size, "artifacts": 1,
+                     "artifact_bytes": result["artifacts"][0]["size"], "indexed_documents": 0, "index_chunks": 0}
     other = TestClient(app)
     document = f"/api/documents/{document_id}"
     assert other.get(document).status_code == 401
     assert other.post("/api/workspace").status_code == 200
+    assert all(amount == 0 for amount in other.get("/api/settings/storage").json()["data"].values())
     assert other.get(document + "/file").status_code == 404
     assert other.delete(document).status_code == 404
     assert other.get(f"/api/artifacts/{result['artifacts'][0]['id']}/file").status_code == 404
@@ -184,3 +188,49 @@ def test_restart_recovers_tasks_and_retains_documents(tmp_path):
 def test_invalid_page_ranges(value):
     with pytest.raises(Problem):
         page_groups(value, 3)
+
+
+def test_note_source_ownership_validation_and_metadata_retention(setup):
+    client, pdf, app = setup
+    doc = upload(client, pdf)
+    source = {
+        "page": 2, "text": "Reference notes", "chapter": "Reference notes",
+        "rects": [{"x": 0.2, "y": 0.3, "width": 0.4, "height": 0.05}],
+    }
+    payload = {"title": "摘录", "document_id": doc["id"], "source": source, "client_id": identifier(),
+               "favorite": True, "tags": [" 论文 ", "论文", "  "]}
+    assert client.post("/api/notes", json={**payload, "source": {**source, "page": 4}}).status_code == 422
+    bad_rect = [{"x": 0.9, "y": 0.3, "width": 0.4, "height": 0.05}]
+    assert client.post("/api/notes", json={**payload, "source": {**source, "rects": bad_rect}}).status_code == 422
+    other = TestClient(app)
+    other.post("/api/workspace")
+    assert other.post("/api/notes", json=payload).status_code == 404
+
+    created = client.post("/api/notes", json=payload)
+    assert created.status_code == 201
+    note = created.json()["data"]
+    replay = client.post("/api/notes", json={**payload, "title": "稍后的草稿"}).json()["data"]
+    assert replay["id"] == note["id"] and replay["title"] == note["title"]
+    assert len(client.get("/api/notes").json()["data"]) == 1
+    assert note["origin"] == "excerpt"
+    assert note["favorite"] is True and note["tags"] == ["论文"]
+    assert note["sources"][0]["rects"] == source["rects"]
+    path = f"/api/notes/{note['id']}"
+    saved = client.patch(path, json={"title": "整理", "body": "# 方法", "document_id": None}).json()["data"]
+    assert saved["sources"] == note["sources"] and saved["document_id"] is None
+    assert saved["tags"] == ["论文"] and saved["favorite"] is True
+    summary = client.get("/api/notes").json()["data"][0]
+    assert summary["excerpt"] == "方法" and "body" not in summary and "sources" not in summary
+    assert client.delete(f"/api/documents/{doc['id']}").status_code == 204
+    assert client.get(path).json()["data"]["sources"] == note["sources"]
+
+
+def test_legacy_note_reference_survives_markdown_edits(setup):
+    client, pdf, _ = setup
+    doc = upload(client, pdf)
+    body = f"[第 2 页](/reader/{doc['id']}?page=2)\n\n> Reference notes"
+    note = client.post("/api/notes", json={"title": "旧摘录", "body": body, "document_id": doc["id"]}).json()["data"]
+    assert note["sources"][0]["text"] == "Reference notes"
+    saved = client.patch(f"/api/notes/{note['id']}", json={"title": "更新", "body": "新正文",
+                                                         "document_id": doc["id"]}).json()["data"]
+    assert saved["sources"] == note["sources"]
