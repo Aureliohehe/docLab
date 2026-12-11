@@ -49,7 +49,7 @@ uv run python tests/pdf_fixture.py /tmp/doclab-demo.pdf "Noema Course Research"
 
 打开 PDF 后点击阅读器工具栏的「研究助手」，选择「建立索引」。索引生成后，可在当前页或整份文档查找原文。检索通过本地稀疏词项向量匹配中英文，无需模型服务。点击检索结果的页码即可跳页。
 
-在「偏好设置 → AI 模型服务」填写 OpenAI 兼容接口基址、模型 ID 和 API Key，点击「测试连接」，测试成功后点击「保存配置」。接口基址应保留服务前缀（例如 `/v1`），Noema 会拼接 `/chat/completions`。测试只发送固定测试短句。工作区分别保存自己的模型配置，密钥在服务端加密保存，页面只显示是否已保存。更换接口地址时需输入该地址对应的密钥。
+在「偏好设置 → AI 模型服务」选择「DeepSeek 官方」，填写 API Key，点击「测试连接」，成功后点击「保存配置」。预设使用 `https://api.deepseek.com` 和 `deepseek-flash`。使用其他 OpenAI 兼容模型时，选择「自定义接口」并填写接口基址、模型 ID 和所需的 API Key。接口基址应保留服务前缀（例如 `/v1`），Noema 会拼接 `/chat/completions`。测试只发送固定测试短句。工作区分别保存自己的模型配置，密钥在服务端加密保存，页面只显示是否已保存。更换接口地址时需输入该地址对应的密钥。
 
 工作区可以连接公网 HTTPS 接口。使用本机模型、内网模型或采用特殊 DNS 转发的部署时，由服务管理员设置 `DOCLAB_AI_ALLOWED_BASE_URLS`，以英文逗号分隔预先授权的完整接口基址。现有 `DOCLAB_AI_BASE_URL`、`DOCLAB_AI_MODEL` 和 `DOCLAB_AI_API_KEY` 仍可提供部署默认模型。工作区保存自己的配置后使用该配置，也可单独停用模型服务。
 

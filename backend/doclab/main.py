@@ -87,6 +87,7 @@ def create_app(data_dir: Path | None = None):
                 app.state.approved_model_bases = {
                     ModelConfig.create(base, "endpoint", "").base_url for base in allowed if base.strip()
                 }
+                app.state.approved_model_bases.add("https://api.deepseek.com")
                 if app.state.model_config:
                     app.state.approved_model_bases.add(app.state.model_config.base_url)
                 app.state.model_cipher = open_model_cipher(root)

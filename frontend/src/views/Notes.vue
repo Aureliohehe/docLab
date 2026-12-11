@@ -166,7 +166,7 @@ async function load() {
   } finally {
     if (run === generation) {
       loading.value = false
-      if (focusNew && draft.value) await focusTitle()
+      if ((focusNew || route.query.draft) && draft.value) await focusTitle()
     }
   }
 }

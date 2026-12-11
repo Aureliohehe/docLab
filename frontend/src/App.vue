@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, provide, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { Activity, ArrowUpFromLine, FolderOpen, House, Moon, NotebookPen, PanelLeftClose, PanelLeftOpen, Search, Settings, Sun, Wrench } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { ArrowUpFromLine, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-vue-next'
 import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
+import { workspaceNavigation as nav } from './workspaceNavigation'
+import CommandPalette from './components/CommandPalette.vue'
 import BrandLogo from './components/BrandLogo.vue'
 import UploadDialog from './components/UploadDialog.vue'
 import TaskBell from './components/TaskBell.vue'
@@ -15,13 +17,14 @@ import { dark, toggleTheme } from './theme'
 import { browserPreference } from './browserPreferences'
 import { operations } from './tools'
 import './taskCenter.css'
+import './appShell.css'
 
-const router = useRouter()
 const route = useRoute()
 const store = useWorkspace()
 const ready = ref(false)
 const error = ref('')
 const uploading = ref(false)
+const commandsOpen = ref(false)
 const uploadDialog = ref<InstanceType<typeof UploadDialog>>()
 const mainContent = ref<HTMLElement>()
 const navigation = browserPreference('doclab-navigation', ['full', 'compact'], 'full')
@@ -43,29 +46,22 @@ const themeOverrides = computed(() => ({
     cubicBezierEaseOut: 'var(--motion-ease-out)',
   },
 }))
-const nav = [
-  { name: 'home', path: '/', label: '首页', icon: House },
-  { name: 'library', path: '/library', label: '资料库', icon: FolderOpen },
-  { name: 'notes', path: '/notes', label: '笔记', icon: NotebookPen },
-  { name: 'tools', path: '/tools', label: '工具', icon: Wrench },
-  { name: 'tasks', path: '/tasks', label: '活动', icon: Activity },
-  { name: 'settings', path: '/settings', label: '偏好设置', icon: Settings },
-]
 const current = computed(() => nav.find((item) => item.name === route.name)?.label)
+const scrollPositions = new Map<string, number>()
+const scrollKey = computed(() => layout.value === 'workspace' ? undefined : route.path)
+watch(scrollKey, async (key, previous) => {
+  if (previous && mainContent.value) scrollPositions.set(previous, mainContent.value.scrollTop)
+  await nextTick()
+  if (key === scrollKey.value && !route.hash) mainContent.value?.scrollTo({ top: key ? scrollPositions.get(key) ?? 0 : 0 })
+})
 useTaskPolling(() => ready.value && !document.hidden, undefined,
   () => route.name === 'tasks' || store.tasks.some(taskActive) ? 1200 : 4000)
 
-function search() {
-  void router.push({ name: 'library', query: { focus: 'search' } }).then(() => {
-    document.querySelector<HTMLInputElement>('#library-search')?.focus()
-  })
-}
-
 function shortcut(event: KeyboardEvent) {
-  if (!event.defaultPrevented && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !uploading.value && !isReader.value && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
-    event.preventDefault()
-    search()
-  }
+  if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !ready.value || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+  if (!commandsOpen.value && (uploading.value || document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]'))) return
+  event.preventDefault()
+  commandsOpen.value = !commandsOpen.value
 }
 
 async function start() {
@@ -78,6 +74,7 @@ async function start() {
   }
 }
 
+provide('open-commands', () => { commandsOpen.value = true })
 provide('open-upload', async (file?: File) => {
   uploading.value = true
   if (file) {
@@ -97,12 +94,12 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
     <NMessageProvider>
       <TaskAlerts v-if="ready" />
       <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-      <div class="shell" :class="{ 'reading-shell': isReader, 'is-workspace': ready && layout === 'workspace', 'nav-compact': isReader || navigation === 'compact' }">
+      <div class="shell" :class="{ 'reading-shell': isReader, 'nav-compact': isReader || navigation === 'compact' }">
         <aside class="workspace-sidebar">
           <RouterLink class="brand" to="/" aria-label="Noema 首页" title="Noema 首页"><BrandLogo /></RouterLink>
           <nav aria-label="主导航">
             <RouterLink v-for="item in nav" :key="item.name" :to="item.path" :aria-label="item.label" :title="item.label"
-              :class="{ 'nav-preferences': item.name === 'settings', 'nav-current': route.name === item.name || item.name === 'library' && isReader }"
+              :class="{ 'nav-preferences': item.name === 'settings', 'nav-tools': item.name === 'tools', 'nav-current': route.name === item.name || item.name === 'library' && isReader }"
               :aria-current="route.name === item.name ? 'page' : undefined">
               <component :is="item.icon" :size="16" /> <span>{{ item.label }}</span>
             </RouterLink>
@@ -113,7 +110,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
               :title="navigation === 'full' ? '收起主导航' : '展开主导航'"
               :aria-expanded="navigation === 'full'" @click="navigation = navigation === 'full' ? 'compact' : 'full'">
               <component :is="navigation === 'full' ? PanelLeftClose : PanelLeftOpen" :size="17" />
-              <span>收起主导航</span>
+              <span>{{ navigation === 'full' ? '收起主导航' : '展开主导航' }}</span>
             </button>
             <button class="theme-button" type="button" :aria-label="dark ? '切换浅色' : '切换深色'" :title="dark ? '切换浅色' : '切换深色'" @click="toggleTheme">
               <component :is="dark ? Sun : Moon" :size="17" /> <span>{{ dark ? '切换浅色' : '切换深色' }}</span>
@@ -123,22 +120,18 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
         <div class="main-shell">
           <header v-if="!isReader" class="topbar">
             <div class="topbar-inner">
-              <span class="mobile-location">{{ current }}</span>
-              <div class="top-actions">
-                <button class="search-trigger" aria-label="搜索文档 ⌘ / Ctrl K" aria-keyshortcuts="Control+K Meta+K" @click="search"><Search :size="16" /><span>搜索文档</span><kbd>⌘ / Ctrl K</kbd></button>
-                <div class="topbar-utilities">
-                  <TaskBell v-if="ready" />
-                  <button class="button primary" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
-                </div>
+              <span class="workspace-location">{{ current }}</span>
+              <div class="topbar-utilities">
+                <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K" @click="commandsOpen = true"><Search :size="16" /><span>搜索或执行命令</span><kbd aria-hidden="true">⌘ / Ctrl K</kbd></button>
+                <TaskBell v-if="ready" />
+                <button class="button shell-upload" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
               </div>
             </div>
           </header>
           <main id="main-content" ref="mainContent" tabindex="-1" :class="['main-content', 'layout-' + layout, { 'reader-content': ready && isReader,
               'notes-content': ready && route.name === 'notes', 'library-content-shell': ready && route.name === 'library' }]">
             <RouterView v-if="ready" v-slot="{ Component }">
-              <Transition name="workspace-route">
-                <component :is="Component" :key="route.path" />
-              </Transition>
+              <component :is="Component" :key="route.path" />
             </RouterView>
             <div v-else-if="error" class="empty card">
               <h1>无法打开 Noema</h1><p role="alert">{{ error }}</p><button class="button" @click="start">重试</button>
@@ -147,6 +140,7 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
           </main>
         </div>
       </div>
+      <CommandPalette v-if="ready" v-model:open="commandsOpen" />
       <UploadDialog ref="uploadDialog" v-model:open="uploading" />
     </NMessageProvider>
   </NConfigProvider>

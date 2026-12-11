@@ -118,12 +118,12 @@
 .assistant-start > p, .assistant-welcome p { color: var(--muted); font-size: 12px; }
 .assistant-welcome {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-8);
-  padding: var(--space-12); border: 1px solid var(--paper-line); border-radius: var(--radius-card);
-  background: linear-gradient(105deg, var(--paper) 55%, var(--document-preview));
+  padding: var(--space-12); border-radius: var(--radius-card);
+  background: var(--surface);
 }
 .assistant-welcome .brand-art { width: 72px; height: 72px; flex: none; }
 .assistant-prompts { display: grid; gap: var(--space-4); margin-top: var(--space-12); }
-.assistant-prompts button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: var(--space-8); border: 1px solid var(--line); border-radius: var(--control-radius); text-align: start; }
+.assistant-prompts button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: var(--space-8); border-bottom: 1px solid var(--line); border-radius: var(--control-radius); text-align: start; }
 .assistant-prompts button:hover { background: var(--hover); }
 .assistant-prompts button svg { color: var(--muted); }
 .assistant-prompts button small { display: block; color: var(--muted); font-size: 11px; }
@@ -131,14 +131,14 @@
 .assistant-result h3, .evidence-list h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 650; font-size: 13px; }
 .assistant-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .assistant-result-actions .button { min-height: 30px; }
-.assistant-user-message { justify-self: end; max-width: 95%; padding: 8px 10px; border-radius: 9px 9px 3px 9px; background: var(--hover); white-space: pre-wrap; overflow-wrap: anywhere; }
+.assistant-user-message { justify-self: end; max-width: 95%; padding: 8px 10px; border-radius: 9px 9px 3px 9px; background: var(--selected); white-space: pre-wrap; overflow-wrap: anywhere; }
 .assistant-answer { min-width: 0; font-size: var(--type-body); line-height: 1.7; overflow-wrap: anywhere; }
 .assistant-progress { display: flex; justify-content: space-between; align-items: center; gap: var(--space-8); color: var(--muted); font-size: 12px; }
 .assistant-progress-label { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
 .assistant-pulse { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--focus); animation: activity-pulse 1.3s ease-in-out infinite; }
 .inline-citation { display: inline-flex; font-size: 11px; font-weight: 650; background: var(--hover); color: var(--focus); padding-inline: 4px; border-radius: 4px; margin-inline: 2px; vertical-align: baseline; }
 .inline-citation:hover { background: var(--selected); }
-.evidence-card { padding: 7px 9px; border: 1px solid var(--paper-line); border-radius: var(--control-radius); background: var(--paper); }
+.evidence-card { padding: 7px 9px; border-inline-start: 2px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
 .evidence-card > div { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
 .evidence-card strong, .evidence-card summary, .evidence-card p { font-size: 12px; }
 .evidence-card summary { cursor: pointer; color: var(--muted); }

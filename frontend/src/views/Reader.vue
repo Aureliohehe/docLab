@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, GripHorizontal, Highlighter, Languages, Maximize, MessageCircle, Minus, NotebookPen, PanelLeft, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
 import { useMessage } from 'naive-ui'
@@ -19,6 +19,7 @@ import { loadReaderMarks, saveReaderMarks } from '../readerMarks'
 import type { PageRect } from '../readerMarks'
 
 const route = useRoute()
+const openCommands = inject<() => void>('open-commands')!
 const notify = useMessage()
 const id = String(route.params.id)
 const record = ref<DocumentRecord>()
@@ -285,6 +286,13 @@ watch([navigation, page, side], async ([tab, , opened]) => {
   await nextTick()
   outlinePanel.value?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
 })
+
+function openReaderCommands(event: MouseEvent) {
+  const menu = (event.currentTarget as HTMLElement).closest('details')
+  menu?.querySelector('summary')?.focus()
+  if (menu) menu.open = false
+  openCommands()
+}
 
 function closeReaderMenu(event: FocusEvent) {
   const menu = event.currentTarget as HTMLDetailsElement
@@ -652,6 +660,7 @@ onUnmounted(() => {
                 <button type="button" @click="zoomBy(0.15)"><Plus :size="15" /> 放大</button>
                 <button type="button" @click="zoom = null"><Maximize :size="15" /> 适应宽度</button>
               </div>
+              <button type="button" @click="openReaderCommands"><Search :size="15" /> 打开命令面板</button>
               <RouterLink :to="{ name: 'notes', query: { document: id } }"><NotebookPen :size="15" /> 文档笔记</RouterLink>
               <RouterLink :to="{ name: 'tools', query: { op: 'extract', document: id } }"><ScanLine :size="15" /> 提取页面</RouterLink>
               <a download :href="fileUrl(id, true)"><Download :size="15" /> 下载原件</a>

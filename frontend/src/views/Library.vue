@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowDownWideNarrow, Clock3, Folder, FolderOpen, FolderPlus, LayoutGrid, Library, List, PanelLeftClose, PanelLeftOpen, Search, Star, Tags, X } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
@@ -140,14 +140,16 @@ async function moveSelected() {
   notify.success(`已移动 ${ids.length} 份文档`)
 }
 
-onMounted(async () => {
+onMounted(() => {
   navBreakpoint.addEventListener('change', syncNavigation)
   void refreshIndexStates()
-  if (route.query.focus === 'search') {
-    await nextTick()
-    searchInput.value?.focus()
-  }
 })
+
+watch([() => route.query.focus, () => route.query.q, searchInput], ([focus, query, input]) => {
+  if (route.name !== 'library' || focus !== 'search' || !input) return
+  search.value = typeof query === 'string' ? query : ''
+  input.focus()
+}, { flush: 'post' })
 
 onUnmounted(() => {
   closed = true

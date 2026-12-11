@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, ArrowUpRight, BookOpen, Database, Download, Ellipsis, Languages, MessageSquare, NotebookPen, ScanText, Sparkles, Star, Text } from 'lucide-vue-next'
+import { ArrowRight, ArrowUpRight, BookOpen, Database, Download, Ellipsis, FileUp, Languages, MessageSquare, NotebookPen, Plus, ScanText, Sparkles, Star, Text } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
 import { api, dateLabel, fileUrl, message } from '../api'
-import type { DocumentRecord, IndexStatus, WorkspaceSettings } from '../api'
+import type { DocumentRecord, IndexStatus, NoteSummary, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
 import { pageOperations, tools } from '../tools'
 import { readingPosition } from '../reading'
@@ -20,6 +20,19 @@ const router = useRouter()
 const notify = useMessage()
 const upload = inject<(file?: File) => void>('open-upload')!
 const dragging = ref(false)
+const latestNotes = ref<NoteSummary[]>([])
+const notesState = ref<'loading' | 'ready' | 'error'>('loading')
+const noteRequest = new AbortController()
+async function loadRecentNotes() {
+  notesState.value = 'loading'
+  try {
+    const notes = await api<NoteSummary[]>('/notes', { signal: noteRequest.signal })
+    latestNotes.value = notes.slice(0, 3)
+    notesState.value = 'ready'
+  } catch {
+    if (!noteRequest.signal.aborted) notesState.value = 'error'
+  }
+}
 const importArt = brandAsset('import')
 const importArtSmall = brandAsset('import-small')
 const importSources = importArtSmall && importArt ? `${importArtSmall} 520w, ${importArt} 960w` : undefined
@@ -50,14 +63,18 @@ const indexTasks = computed(() => recent.value.map(({ id }) => {
 }).join('|'))
 
 onMounted(() => {
+  void loadRecentNotes()
   void api<{ available: boolean }>('/assistant/config').then((value) => { model.value = value }).catch(() => {})
   void api<WorkspaceSettings>('/settings').then((value) => { settings.value = value }).catch(() => {})
 })
 
-watch(indexTasks, async (_, __, onCleanup) => {
+onUnmounted(() => noteRequest.abort())
+
+watch(indexTasks, async (_, previous, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
-  const entries = await Promise.all(recent.value.map(async ({ id }) => {
+  const candidates = recent.value.filter((doc) => previous !== undefined || doc.index === undefined)
+  const entries = await Promise.all(candidates.map(async ({ id }) => {
     const result = await api<IndexStatus>(`/documents/${id}/index`, { signal: controller.signal }).catch(() => undefined)
     return [id, result] as const
   }))
@@ -112,10 +129,15 @@ function dismissMenu(event: KeyboardEvent) {
 
 <template>
   <div class="page workspace-home">
-    <div class="page-head workspace-heading">
+    <div class="page-head workspace-heading" :class="{ 'drop-active': recent.length && dragging }"
+      @dragover.prevent="recent.length && (dragging = true)" @dragleave="dragLeave" @drop.prevent="drop">
       <h1>你的空间</h1>
+      <div v-if="recent.length" class="home-heading-actions">
+        <span v-if="dragging" role="status">松开即可导入 PDF</span>
+        <button type="button" class="button" @click="upload()"><FileUp :size="16" /> 导入文档</button>
+      </div>
     </div>
-    <section class="home-import" aria-labelledby="home-import-title"
+    <section v-if="!recent.length" class="home-import" aria-labelledby="home-import-title"
       :class="{ 'drop-active': dragging }" @dragover.prevent="dragging = true" @dragleave="dragLeave" @drop.prevent="drop">
       <img v-if="importArt" class="import-art" :src="importArt" :srcset="importSources"
         sizes="(max-width: 570px) 260px, 435px" width="960" height="640" alt="" fetchpriority="high" decoding="async" />
@@ -130,54 +152,73 @@ function dismissMenu(event: KeyboardEvent) {
       </div>
     </section>
 
-    <section class="workspace-files" aria-labelledby="recent-files">
-      <div class="workspace-section-head">
-        <h2 id="recent-files">继续阅读</h2>
-        <RouterLink class="text-link" to="/library">全部文档 <ArrowRight :size="14" /></RouterLink>
-      </div>
-      <div v-if="!recent.length" class="file-empty">
-        <BrandArt kind="index" /><p>导入 PDF 后，可以在这里继续阅读。</p>
-      </div>
-      <ul v-else class="recent-files">
-        <li v-for="doc in recent" :key="doc.id" class="recent-document">
-          <div class="recent-file-main">
-            <span class="recent-cover"><DocumentCover :id="doc.id" :page="doc.page ?? 1" /></span>
-            <div class="recent-file-details">
-              <RouterLink class="doc-name recent-file-link" :to="{ name: 'reader', params: { id: doc.id } }" :title="doc.name" translate="no">{{ doc.name }}</RouterLink>
-              <p class="recent-meta">
-                <span>{{ doc.page ? doc.pages + ' 页' : '尚未阅读 · ' + doc.pages + ' 页' }}</span>
-                <time :datetime="doc.date" :title="doc.opened ? '最近打开时间' : '导入时间'">
-                  <span class="recent-date-prefix">{{ doc.opened ? '最近打开 ' : '导入于 ' }}</span>{{ dateLabel(doc.date) }}
-                </time>
-              </p>
-              <DocumentIndexStatus :index="indexes[doc.id]" />
-            </div>
-          </div>
-          <div class="recent-document-actions">
-            <div v-if="doc.page" class="reading-position">
-              <RouterLink class="continue-reading" :to="{ name: 'reader', params: { id: doc.id } }" :aria-label="`继续阅读 ${doc.name}`" :aria-describedby="`recent-page-${doc.id}`">
-                继续阅读 <ArrowUpRight :size="13" />
-              </RouterLink>
-              <small :id="`recent-page-${doc.id}`">第 {{ doc.page }} / {{ doc.pages }} 页</small>
-              <progress class="reading-progress" :value="doc.page" :max="doc.pages" aria-hidden="true" />
-            </div>
-            <details class="file-actions" @focusout="closeMenu" @keydown.esc.stop="dismissMenu">
-              <summary class="icon-btn" :title="'操作 ' + doc.name" :aria-label="'操作 ' + doc.name"><Ellipsis :size="18" /></summary>
-              <div class="file-action-list">
-                <RouterLink :to="{ name: 'reader', params: { id: doc.id } }"><BookOpen :size="15" /> 打开文档</RouterLink>
-                <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'question' } }"><MessageSquare :size="15" /> {{ model?.available ? '文档问答' : '打开研究助手' }}</RouterLink>
-                <template v-if="model?.available">
-                  <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'summary' } }"><Text :size="15" /> 生成摘要</RouterLink>
-                  <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'translate' } }"><Languages :size="15" /> 翻译选区</RouterLink>
-                </template>
-                <button type="button" :aria-disabled="pendingFavorites.has(doc.id)" @click="toggleFavorite(doc)"><Star :size="15" :fill="doc.favorite ? 'currentColor' : 'none'" /> {{ doc.favorite ? '取消收藏' : '添加收藏' }}</button>
-                <a :href="fileUrl(doc.id, true)" download><Download :size="15" /> 下载原件</a>
+    <div class="home-content-grid">
+      <section class="workspace-files" aria-labelledby="recent-files">
+        <div class="workspace-section-head">
+          <h2 id="recent-files">继续阅读</h2>
+          <RouterLink class="text-link" to="/library">全部文档 <ArrowRight :size="14" /></RouterLink>
+        </div>
+        <p v-if="!recent.length" class="home-section-message">导入 PDF 后，可以在这里继续阅读。</p>
+        <ul v-else class="recent-files">
+          <li v-for="doc in recent" :key="doc.id" class="recent-document">
+            <div class="recent-file-main">
+              <span class="recent-cover"><DocumentCover :id="doc.id" :page="doc.page ?? 1" /></span>
+              <div class="recent-file-details">
+                <RouterLink class="doc-name recent-file-link" :to="{ name: 'reader', params: { id: doc.id } }" :title="doc.name" translate="no">{{ doc.name }}</RouterLink>
+                <p class="recent-meta">
+                  <span>{{ doc.page ? doc.pages + ' 页' : '尚未阅读 · ' + doc.pages + ' 页' }}</span>
+                  <time :datetime="doc.date" :title="doc.opened ? '最近打开时间' : '导入时间'">
+                    <span class="recent-date-prefix">{{ doc.opened ? '最近打开 ' : '导入于 ' }}</span>{{ dateLabel(doc.date) }}
+                  </time>
+                </p>
+                <DocumentIndexStatus :index="indexes[doc.id] ?? doc.index" />
               </div>
-            </details>
-          </div>
-        </li>
-      </ul>
-    </section>
+            </div>
+            <div class="recent-document-actions">
+              <div v-if="doc.page" class="reading-position">
+                <RouterLink class="continue-reading" :to="{ name: 'reader', params: { id: doc.id } }" :aria-label="`继续阅读 ${doc.name}`" :aria-describedby="`recent-page-${doc.id}`">
+                  继续阅读 <ArrowUpRight :size="13" />
+                </RouterLink>
+                <small :id="`recent-page-${doc.id}`">第 {{ doc.page }} / {{ doc.pages }} 页</small>
+                <progress class="reading-progress" :value="doc.page" :max="doc.pages" aria-hidden="true" />
+              </div>
+              <details class="file-actions" @focusout="closeMenu" @keydown.esc.stop="dismissMenu">
+                <summary class="icon-btn" :title="'操作 ' + doc.name" :aria-label="'操作 ' + doc.name"><Ellipsis :size="18" /></summary>
+                <div class="file-action-list">
+                  <RouterLink :to="{ name: 'reader', params: { id: doc.id } }"><BookOpen :size="15" /> 打开文档</RouterLink>
+                  <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'question' } }"><MessageSquare :size="15" /> {{ model?.available ? '文档问答' : '打开研究助手' }}</RouterLink>
+                  <template v-if="model?.available">
+                    <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'summary' } }"><Text :size="15" /> 生成摘要</RouterLink>
+                    <RouterLink :to="{ name: 'reader', params: { id: doc.id }, query: { assistant: 'translate' } }"><Languages :size="15" /> 翻译选区</RouterLink>
+                  </template>
+                  <button type="button" :aria-disabled="pendingFavorites.has(doc.id)" @click="toggleFavorite(doc)"><Star :size="15" :fill="doc.favorite ? 'currentColor' : 'none'" /> {{ doc.favorite ? '取消收藏' : '添加收藏' }}</button>
+                  <a :href="fileUrl(doc.id, true)" download><Download :size="15" /> 下载原件</a>
+                </div>
+              </details>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="home-notes" aria-labelledby="home-notes-title">
+        <div class="workspace-section-head">
+          <h2 id="home-notes-title">最近笔记</h2>
+          <RouterLink class="text-link" :to="{ name: 'notes', query: { draft: '1' } }"><Plus :size="15" /> 新建笔记</RouterLink>
+        </div>
+        <p v-if="notesState === 'loading'" class="home-section-message" role="status">正在读取笔记…</p>
+        <p v-else-if="notesState === 'error'" class="home-section-message" role="status">无法读取笔记。 <button type="button" class="text-link" @click="loadRecentNotes">重试</button></p>
+        <p v-else-if="!latestNotes.length" class="home-section-message">还没有笔记。</p>
+        <ul v-else class="home-note-list">
+          <li v-for="item in latestNotes" :key="item.id">
+            <RouterLink :to="{ name: 'notes', query: { id: item.id } }" class="home-note-row">
+              <NotebookPen :size="16" aria-hidden="true" />
+              <span><strong :title="item.title">{{ item.title || '无标题笔记' }}</strong><small v-if="item.excerpt">{{ item.excerpt }}</small></span>
+              <time :datetime="item.updated_at">{{ dateLabel(item.updated_at) }}</time>
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+    </div>
 
     <section class="smart-panel" aria-labelledby="smart-title">
       <h2 id="smart-title">探索与理解</h2>

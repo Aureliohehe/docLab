@@ -33,6 +33,9 @@ const languageError = ref('')
 const languageNotice = ref('')
 const modelNotice = ref('')
 const modelState = ref<'untested' | 'testing' | 'connected' | 'failed'>('untested')
+const deepSeekBase = 'https://api.deepseek.com'
+const deepSeekModel = 'deepseek-flash'
+const modelProvider = ref<'deepseek' | 'custom'>('deepseek')
 const modelBase = ref('')
 const modelId = ref('')
 const modelKey = ref('')
@@ -44,13 +47,16 @@ const confirmClear = ref(false)
 const editingModel = ref(false)
 const modelDisabled = ref(false)
 const baseField = ref<HTMLInputElement>()
+const keyField = ref<HTMLInputElement>()
 const editModelTrigger = ref<HTMLButtonElement>()
 let storageRequest = 0
 
 const configured = computed(() => Boolean(current.value?.model && current.value.destination))
 const modelBusy = computed(() => modelState.value === 'testing' || savingModel.value || languageSaving.value)
-const draftBase = computed(() => modelBase.value.trim().replace(/\/+$/, ''))
-const draftModel = computed(() => modelId.value.trim())
+const draftBase = computed(() => modelProvider.value === 'deepseek' ? deepSeekBase : modelBase.value.trim().replace(/\/+$/, ''))
+const draftModel = computed(() => modelProvider.value === 'deepseek' ? deepSeekModel : modelId.value.trim())
+const canTestModel = computed(() => Boolean(draftBase.value && draftModel.value &&
+  (modelProvider.value === 'custom' || modelKey.value.trim() || canKeepKey.value && !removeKey.value)))
 const draftChanged = computed(() => draftBase.value !== (current.value?.model_base_url ?? '') ||
   draftModel.value !== (current.value?.model ?? '') || Boolean(modelKey.value.trim()) || removeKey.value)
 const canKeepKey = computed(() => current.value?.model_key_saved && draftBase.value === current.value.model_base_url)
@@ -78,7 +84,11 @@ watch(() => store.documents.length, () => { void loadStorage() })
 watch(canKeepKey, (keepable) => {
   if (!keepable) removeKey.value = false
 }, { flush: 'sync' })
-watch([modelBase, modelId, modelKey, removeKey], () => {
+watch(modelProvider, () => {
+  modelKey.value = ''
+  removeKey.value = false
+}, { flush: 'sync' })
+watch([modelProvider, modelBase, modelId, modelKey, removeKey], () => {
   receipt.value = ''
   modelState.value = 'untested'
   modelNotice.value = ''
@@ -88,6 +98,8 @@ watch([modelBase, modelId, modelKey, removeKey], () => {
 function updateModel(settings: WorkspaceSettings) {
   current.value = settings
   confirmClear.value = false
+  modelProvider.value = !settings.model || (settings.model_base_url === deepSeekBase && settings.model === deepSeekModel)
+    ? 'deepseek' : 'custom'
   modelBase.value = settings.model_base_url || ''
   modelId.value = settings.model || ''
   modelKey.value = ''
@@ -102,7 +114,8 @@ function updateModel(settings: WorkspaceSettings) {
 async function editModel() {
   editingModel.value = true
   await nextTick()
-  baseField.value?.focus()
+  const field = baseField.value ?? keyField.value
+  field?.focus()
 }
 
 async function closeModelEditor() {
@@ -156,7 +169,7 @@ async function saveLanguage(event: Event) {
 
 async function testModel() {
   const destination = current.value?.destination
-  if (modelBusy.value || !draftBase.value || !draftModel.value) return
+  if (modelBusy.value || (editingModel.value && !canTestModel.value)) return
   modelState.value = 'testing'
   modelNotice.value = ''
   modelSaveError.value = ''
@@ -263,29 +276,36 @@ onMounted(() => {
           <form v-if="editingModel" class="workspace-model-form" @submit.prevent="saveModel">
             <p v-if="configured" class="workspace-model-draft">{{ draftChanged ? '当前修改待测试和保存' : '编辑模型配置' }}</p>
             <p v-if="current.model_source === 'deployment'" class="muted">当前使用部署默认模型。下方可保存此工作区自己的配置。</p>
+            <label class="field">模型服务
+              <select v-model="modelProvider" :disabled="modelBusy">
+                <option value="deepseek">DeepSeek 官方</option>
+                <option value="custom">自定义接口</option>
+              </select>
+            </label>
+            <p v-if="modelProvider === 'deepseek'" class="muted">模型 {{ deepSeekModel }}，发送目标 {{ deepSeekBase }}。</p>
             <div class="workspace-model-fields">
-              <label class="field">API Base URL
+              <label v-if="modelProvider === 'custom'" class="field">API Base URL
                 <input ref="baseField" v-model="modelBase" :disabled="modelBusy" maxlength="500" placeholder="https://api.example.com/v1"
                   inputmode="url" autocomplete="off" spellcheck="false" />
               </label>
-              <label class="field">模型 ID
+              <label v-if="modelProvider === 'custom'" class="field">模型 ID
                 <input v-model="modelId" :disabled="modelBusy" maxlength="160" placeholder="输入模型服务提供的 ID"
                   autocomplete="off" spellcheck="false" />
               </label>
               <label class="field workspace-model-secret">API Key
-                <input v-model="modelKey" :disabled="modelBusy || removeKey" type="password" maxlength="4096"
-                  :placeholder="canKeepKey ? '已保存，留空沿用' : '输入 API Key（服务允许匿名访问时可留空）'"
+                <input ref="keyField" v-model="modelKey" :disabled="modelBusy || removeKey" type="password" maxlength="4096"
+                  :placeholder="canKeepKey ? '已保存，留空沿用' : modelProvider === 'deepseek' ? '输入 DeepSeek API Key' : '输入 API Key（服务允许匿名访问时可留空）'"
                   autocomplete="off" aria-describedby="workspace-model-key-help" />
               </label>
             </div>
             <p id="workspace-model-key-help" class="muted">{{ current.model_key_saved && !canKeepKey
               ? '更换接口地址时请重新输入对应的密钥。' : '密钥加密保存在 Noema 服务端。' }}</p>
-            <label v-if="canKeepKey && !modelKey" class="workspace-model-clear-key">
+            <label v-if="modelProvider === 'custom' && canKeepKey && !modelKey" class="workspace-model-clear-key">
               <input v-model="removeKey" type="checkbox" :disabled="modelBusy" /> 移除已保存的 API Key
             </label>
-            <p class="muted">连接测试会向填写的地址发送固定测试短句。测试成功后可保存配置。</p>
+            <p class="muted">连接测试会向模型服务发送固定测试短句。测试成功后可保存配置。</p>
             <div class="preferences-actions">
-              <button type="button" class="button" :disabled="modelBusy || !draftBase || !draftModel" @click="testModel">
+              <button type="button" class="button" :disabled="modelBusy || !canTestModel" @click="testModel">
                 {{ modelState === 'testing' ? '正在测试连接…' : modelState === 'failed' ? '重试连接' : '测试连接' }}
               </button>
               <button type="submit" class="button primary" :disabled="modelBusy || !receipt">{{ savingModel ? '正在保存…' : '保存配置' }}</button>

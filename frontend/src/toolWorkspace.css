@@ -3,12 +3,13 @@
 .tool-collection + .tool-collection { margin-top: var(--space-32); }
 .tool-collection h2 { margin-bottom: var(--space-12); }
 .tool-card-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-12); }
-.tool-card { display: grid; grid-template-rows: 76px auto; align-content: start; min-height: 136px; gap: var(--space-12); padding: var(--space-16); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); }
-.tool-card:is(:hover, :focus-visible) { border-color: var(--focus); background: var(--paper); box-shadow: var(--shadow-raised); }
-.tool-card-top { display: flex; justify-content: space-between; align-items: flex-start; color: var(--muted); }
-.tool-illustration { display: grid; place-items: center; flex: none; width: 80px; height: 76px; border-radius: var(--radius-card); background: radial-gradient(var(--panel-raised), var(--document-preview)); color: var(--focus); }
-.tool-illustration .brand-art { width: 76px; height: 76px; }
-.tool-card:hover .tool-card-top { color: var(--focus); }
+.tool-card { position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 118px; padding: var(--space-16); border-radius: var(--radius-card); background: var(--surface); border: 1px solid var(--line); }
+.tool-card:is(:hover, :focus-visible) { border-color: var(--focus); background: var(--hover); }
+.tool-card-copy { min-width: 0; }
+.tool-card-arrow { position: absolute; inset: 8px 10px auto auto; color: var(--muted); }
+.tool-illustration { display: grid; place-items: center; flex: none; width: clamp(48px, 6.3cqi, 80px); aspect-ratio: 1; color: var(--focus); }
+.tool-illustration .brand-art { width: 100%; height: 100%; }
+.tool-card:hover .tool-card-arrow { color: var(--focus); }
 .tool-symbol { display: inline-grid; flex: none; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--focus); }
 .tool-card h3 { margin: 0; font-size: 15px; font-weight: 600; }
 .tool-card p { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -134,7 +135,7 @@ button.tool-page-tile[aria-pressed="true"] { border-color: var(--focus); backgro
   .tool-run-panel { position: static; }
 }
 @media (max-width: 580px) {
-  .tool-card { padding: var(--space-12); }
+  .tool-card { flex-direction: column-reverse; justify-content: start; align-items: start; padding: var(--space-12); }
   .tool-card p, .tool-page-head p { font-size: 12px; }
   .tool-card h3 { font-size: 14px; }
   .tool-page-head h1 { font-size: 23px; }

@@ -37,6 +37,8 @@ const results = ref<HTMLElement>()
 const copyFeedback = ref('')
 let followAnswer = false
 let scrollFrame = 0
+let outputFrame = 0
+let pendingText = ''
 const activity = ref<'search' | 'analysis' | null>(null)
 const error = ref('')
 const notice = ref('')
@@ -141,7 +143,12 @@ watch(() => props.selection, async (selection) => {
     : indexControl.value
   control?.focus()
 }, { immediate: true })
-watch(consent, (allowed) => { approvedDestination.value = allowed ? config.value?.destination || '' : '' })
+watch(consent, (allowed) => {
+  approvedDestination.value = allowed ? config.value?.destination || '' : ''
+  if (allowed && document.activeElement === consentControl.value) {
+    consentControl.value?.closest('details')?.querySelector('summary')?.focus()
+  }
+})
 
 async function openMode(next: AssistantMode, prompt?: string) {
   mode.value = next
@@ -252,14 +259,24 @@ function stop() {
   controller?.abort()
 }
 
+function flushOutput() {
+  cancelAnimationFrame(outputFrame)
+  outputFrame = 0
+  if (!pendingText) return
+  const last = output.value.at(-1)
+  if (typeof last === 'string') output.value[output.value.length - 1] = last + pendingText
+  else output.value.push(pendingText)
+  pendingText = ''
+}
+
 function append(event: AnalysisEvent) {
+  if (event.kind === 'delta') {
+    pendingText += event.text
+    if (!outputFrame) outputFrame = requestAnimationFrame(flushOutput)
+    return
+  }
+  flushOutput()
   switch (event.kind) {
-    case 'delta': {
-      const last = output.value.at(-1)
-      if (typeof last === 'string') output.value[output.value.length - 1] = last + event.text
-      else output.value.push(event.text)
-      break
-    }
     case 'citation':
       output.value.push(event)
       if (!sources.value.some((item) => item.id === event.id)) sources.value.push(event)
@@ -337,6 +354,7 @@ async function send(input: AnalysisInput, local: boolean) {
     }
   } catch (cause) {
     if (!closed) {
+      flushOutput()
       if (controller.signal.aborted) notice.value = local ? '已停止检索。' : '已停止生成。'
       else {
         error.value = message(cause)
@@ -350,6 +368,7 @@ async function send(input: AnalysisInput, local: boolean) {
       }
     }
   } finally {
+    if (!closed) flushOutput()
     activity.value = null
     controller = undefined
   }
@@ -365,6 +384,7 @@ onUnmounted(() => {
   closed = true
   clearTimeout(timer)
   cancelAnimationFrame(scrollFrame)
+  cancelAnimationFrame(outputFrame)
   stop()
 })
 </script>

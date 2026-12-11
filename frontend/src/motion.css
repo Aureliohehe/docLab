@@ -4,16 +4,11 @@
   }
 }
 
-.workspace-route-enter-active { animation: workspace-appear var(--motion-normal) var(--motion-ease-out) both; }
-.notes-article { animation: workspace-appear var(--motion-fast) var(--motion-ease-out) both; }
-.workspace-route-leave-active { transition: none; }
-.layout-standard .workspace-route-enter-active,
-.layout-focused .workspace-route-enter-active { animation-name: standard-appear; }
-@keyframes workspace-appear { from { opacity: .92; } }
-@keyframes standard-appear { from { opacity: .91; translate: 0 4px; } }
+.notes-article { animation: note-reveal var(--motion-fast) var(--motion-ease-out) both; }
+@keyframes note-reveal { from { opacity: .94; } }
 
 .button, .icon-btn, .smart-action, .tool-card, .theme-choice {
-  transition: translate var(--motion-fast) var(--motion-ease-out), border-color var(--motion-fast), background-color var(--motion-fast), box-shadow var(--motion-normal);
+  transition: translate var(--motion-fast) var(--motion-ease-out), border-color var(--motion-fast), box-shadow var(--motion-normal);
 }
 .button:not(:disabled):active, .icon-btn:not(:disabled):active, .smart-action:not(:disabled):active { translate: 0 1px; transition-duration: var(--motion-instant); }
 @media (hover: hover) {
@@ -40,6 +35,6 @@
   }
   .button:not(:disabled):active, .icon-btn:not(:disabled):active, .smart-action:not(:disabled):active,
   .tool-card:hover, .theme-choice:hover, .smart-action:not(:disabled):hover { translate: none; }
-  .workspace-route-enter-active, .notes-article, .file-actions[open] > .file-action-list,
+  .notes-article, .file-actions[open] > .file-action-list,
   .selection-bar, .note-source-card, .assistant-pulse { animation: none; }
 }

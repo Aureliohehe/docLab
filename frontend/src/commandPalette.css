@@ -1,0 +1,21 @@
+.command-palette {
+  position: fixed; inset: min(14dvh, 124px) 0 auto; width: min(600px, calc(100% - 28px)); max-height: 80dvh;
+  margin: 0 auto; padding: 0; overflow: hidden; color: var(--ink); background: var(--panel-float);
+  border: 1px solid var(--line); border-radius: var(--radius-dialog); box-shadow: var(--shadow-modal);
+}
+.command-palette::backdrop { background: #10181261; }
+.command-palette[open] { animation: command-reveal var(--motion-fast) var(--motion-ease-out) both; }
+@keyframes command-reveal { from { opacity: 0; transform: translateY(-5px); } }
+.command-content { display: flex; flex-direction: column; max-height: 77dvh; }
+.command-field { display: flex; flex: none; align-items: center; gap: var(--space-8); padding: 9px var(--space-12); border-bottom: 1px solid var(--line); color: var(--muted); }
+.command-field input[role="combobox"] { min-height: 40px; border-color: transparent; border-radius: 5px; background: transparent; font-size: 15px; }
+.command-field input:focus-visible { outline-offset: -1px; }
+.command-results { overflow: auto; min-height: 0; padding: var(--space-8); margin: 0; overscroll-behavior: contain; list-style: none; }
+.command-results li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; min-height: 38px; gap: var(--space-8); padding: 6px 9px; border-radius: var(--control-radius); cursor: pointer; }
+.command-results li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.command-results li > :is(svg, small) { color: var(--muted); }
+.command-results li:hover { background: var(--hover); }
+.command-results [aria-selected="true"] { color: var(--ink); background: var(--selected); box-shadow: inset 2px 0 var(--focus); }
+.command-feedback { padding: var(--space-12); color: var(--muted); }
+.command-help { display: flex; flex: none; flex-wrap: wrap; gap: var(--space-16); color: var(--muted); padding: var(--space-8) var(--space-16); border-top: 1px solid var(--line); font-size: 12px; }
+.command-help kbd { font-family: inherit; }

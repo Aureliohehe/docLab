@@ -36,9 +36,10 @@ function toolLink(op: Operation) {
     <section v-for="group in groups" :key="group.name" class="tool-collection" :aria-label="group.name">
       <h2>{{ group.name }}</h2>
       <div class="tool-card-grid">
-        <RouterLink v-for="op in group.items" :key="op" class="card tool-card" :to="toolLink(op)">
-          <div class="tool-card-top"><span class="tool-illustration"><BrandArt :kind="toolArt[op]"><component :is="tools[op].icon" :size="24" /></BrandArt></span><ArrowRight :size="17" /></div>
-          <div><h3>{{ tools[op].name }}</h3><p>{{ tools[op].description }}</p></div>
+        <RouterLink v-for="op in group.items" :key="op" class="tool-card" :to="toolLink(op)">
+          <div class="tool-card-copy"><h3>{{ tools[op].name }}</h3><p>{{ tools[op].description }}</p></div>
+          <span class="tool-illustration"><BrandArt :kind="toolArt[op]"><component :is="tools[op].icon" :size="24" /></BrandArt></span>
+          <ArrowRight class="tool-card-arrow" :size="15" aria-hidden="true" />
         </RouterLink>
       </div>
     </section>
