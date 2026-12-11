@@ -48,18 +48,34 @@ const floatPosition = ref<{ x: number; y: number }>()
 const floatWidth = ref(380)
 const floatHeight = ref(620)
 const layoutSize = ref({ width: 0, height: 0 })
+const floatMargin = 8
+const floatLimits = computed(() => {
+  const width = Math.max(1, layoutSize.value.width - 2 * floatMargin)
+  const height = Math.max(1, layoutSize.value.height - 2 * floatMargin)
+  const minWidth = Math.min(300, width)
+  const minHeight = Math.min(280, height)
+  return {
+    minWidth,
+    minHeight,
+    // Leave room to move even when the requested size would fill the workspace.
+    maxWidth: Math.max(minWidth, Math.min(600, width - Math.min(72, Math.round(width * .2)))),
+    maxHeight: Math.max(minHeight, Math.min(900, height - Math.min(180, Math.round(height * .28)))),
+  }
+})
 const floatGeometry = computed(() => {
   const size = layoutSize.value
-  const panelWidth = Math.min(floatWidth.value, Math.max(size.width - 16, 1))
-  const panelHeight = Math.min(floatHeight.value, Math.max(size.height - 16, 1))
+  const panelWidth = Math.min(floatWidth.value, floatLimits.value.maxWidth)
+  const panelHeight = Math.min(floatHeight.value, floatLimits.value.maxHeight)
+  const maxX = Math.max(floatMargin, size.width - panelWidth - floatMargin)
+  const maxY = Math.max(floatMargin, size.height - panelHeight - floatMargin)
   return {
     width: panelWidth,
     height: panelHeight,
-    x: Math.max(8, Math.min(floatPosition.value?.x ?? size.width - panelWidth - 12, size.width - panelWidth - 8)),
-    y: Math.max(8, Math.min(floatPosition.value?.y ?? 12, size.height - panelHeight - 8)),
+    x: Math.max(floatMargin, Math.min(floatPosition.value?.x ?? maxX - Math.min(32, (maxX - floatMargin) / 3), maxX)),
+    y: Math.max(floatMargin, Math.min(floatPosition.value?.y ?? floatMargin + Math.min(32, (maxY - floatMargin) / 3), maxY)),
   }
 })
-let floatDrag: { mode: 'move' | 'resize'; x: number; y: number; geometry: typeof floatGeometry.value } | undefined
+let floatDrag: { mode: 'move' | 'resize'; pointerId: number; x: number; y: number; geometry: typeof floatGeometry.value } | undefined
 const assistantToggle = ref<HTMLButtonElement>()
 const outlineToggle = ref<HTMLButtonElement>()
 const assistantFocus = computed(() => typeof route.query.assistant === 'string' ? route.query.assistant : '')
@@ -104,9 +120,9 @@ function resizeKey(event: KeyboardEvent, panel: 'outline' | 'assistant') {
 }
 
 function startFloatDrag(event: PointerEvent, mode: 'move' | 'resize') {
-  if (event.button !== 0) return
+  if (event.button !== 0 || floatDrag) return
   dockMotion?.cancel()
-  floatDrag = { mode, x: event.clientX, y: event.clientY, geometry: floatGeometry.value }
+  floatDrag = { mode, pointerId: event.pointerId, x: event.clientX, y: event.clientY, geometry: floatGeometry.value }
   const handle = event.currentTarget as HTMLElement
   handle.setPointerCapture(event.pointerId)
 }
@@ -114,18 +130,19 @@ function startFloatDrag(event: PointerEvent, mode: 'move' | 'resize') {
 function changeFloat(mode: 'move' | 'resize', geometry: typeof floatGeometry.value, dx: number, dy: number) {
   if (mode === 'move') {
     floatPosition.value = {
-      x: Math.max(8, Math.min(geometry.x + dx, layoutSize.value.width - geometry.width - 8)),
-      y: Math.max(8, Math.min(geometry.y + dy, layoutSize.value.height - geometry.height - 8)),
+      x: Math.max(floatMargin, Math.min(geometry.x + dx, layoutSize.value.width - geometry.width - floatMargin)),
+      y: Math.max(floatMargin, Math.min(geometry.y + dy, layoutSize.value.height - geometry.height - floatMargin)),
     }
   } else {
     floatPosition.value = { x: geometry.x, y: geometry.y }
-    floatWidth.value = Math.max(300, Math.min(600, geometry.width + dx, layoutSize.value.width - geometry.x - 8))
-    floatHeight.value = Math.max(280, Math.min(geometry.height + dy, layoutSize.value.height - geometry.y - 8))
+    const { minWidth, minHeight, maxWidth, maxHeight } = floatLimits.value
+    floatWidth.value = Math.max(minWidth, Math.min(maxWidth, geometry.width + dx, layoutSize.value.width - geometry.x - floatMargin))
+    floatHeight.value = Math.max(minHeight, Math.min(maxHeight, geometry.height + dy, layoutSize.value.height - geometry.y - floatMargin))
   }
 }
 
 function moveFloat(event: PointerEvent) {
-  if (!floatDrag) return
+  if (!floatDrag || floatDrag.pointerId !== event.pointerId) return
   changeFloat(floatDrag.mode, floatDrag.geometry, event.clientX - floatDrag.x, event.clientY - floatDrag.y)
 }
 

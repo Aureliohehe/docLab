@@ -1279,6 +1279,43 @@ test('任务历史分页、类型筛选和详情展示实际处理产物', async
   await expect(page.getByRole('region', { name: 'Markdown 源文' })).toContainText('Reference notes')
 })
 
+test('较矮的阅读区内可以连续拖动悬浮研究助手', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('floating-assistant.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'Floating assistant drag'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.setViewportSize({ width: 1000, height: 720 })
+  await page.request.post('/api/workspace')
+  const upload = await page.request.post('/api/documents', { multipart: {
+    file: { name: 'floating-assistant.pdf', mimeType: 'application/pdf', buffer: readFileSync(pdf) },
+  } })
+  expect(upload.status()).toBe(201)
+  const { data } = await upload.json()
+  await page.goto(`/reader/${data.id}`)
+  await page.getByLabel('PDF 第 1 页', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  const assistant = page.getByRole('complementary', { name: '研究助手' })
+  await assistant.getByRole('button', { name: '悬浮研究助手' }).click()
+  const frame = page.locator('.assistant-floating')
+  const handle = assistant.getByRole('button', { name: /移动研究助手/ })
+  await expect(handle).toBeVisible()
+  const original = (await frame.boundingBox())!
+  const grab = (await handle.boundingBox())!
+  const x = grab.x + grab.width / 2
+  const y = grab.y + grab.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 80, y + 60, { steps: 6 })
+  await expect.poll(async () => (await frame.boundingBox())!.y - original.y).toBeGreaterThan(55)
+  await page.mouse.move(x - 160, y + 125, { steps: 6 })
+  await expect.poll(async () => (await frame.boundingBox())!.y - original.y).toBeGreaterThan(120)
+  await page.mouse.up()
+  const moved = (await frame.boundingBox())!
+  const workspace = (await page.locator('.reader-layout').boundingBox())!
+  expect(original.x - moved.x).toBeGreaterThan(150)
+  expect(moved.y + moved.height).toBeLessThanOrEqual(workspace.y + workspace.height)
+})
+
 test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page }, testInfo) => {
   test.setTimeout(45_000)
   const pdf = testInfo.outputPath('visual-research.pdf')
