@@ -3,9 +3,11 @@ import { ref, watch } from 'vue'
 import { NModal, NProgress, useMessage } from 'naive-ui'
 import { FileUp, X } from 'lucide-vue-next'
 import { message, uploadDocument } from '../api'
+import type { DocumentRecord } from '../api'
 import { useWorkspace } from '../store'
 
 const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{ uploaded: [document: DocumentRecord] }>()
 const store = useWorkspace()
 const notify = useMessage()
 const busy = ref(false)
@@ -34,7 +36,7 @@ async function submit(file?: File) {
   busy.value = true
   progress.value = 0
   try {
-    await uploadDocument(file, (value) => { progress.value = value })
+    const document = await uploadDocument(file, (value) => { progress.value = value })
     try {
       await store.refreshLibrary()
       notify.success('文档已上传')
@@ -42,6 +44,7 @@ async function submit(file?: File) {
       notify.warning('文档已上传，刷新后可查看。' + message(cause))
     }
     open.value = false
+    emit('uploaded', document)
   } catch (cause) {
     error.value = message(cause)
   } finally {

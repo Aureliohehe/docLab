@@ -13,6 +13,9 @@ export const tools = {
 
 export const pageOperations: Operation[] = ['merge', 'split', 'rotate', 'extract']
 export const conversions: Operation[] = ['text', 'markdown', 'png']
+export const outputFormats: Record<Operation, string> = {
+  merge: 'PDF', split: 'PDF', rotate: 'PDF', extract: 'PDF', text: 'TXT', markdown: 'MD', png: 'PNG',
+}
 export const operations = [...pageOperations, ...conversions]
 
 export function taskTool(operation: ProcessingTask['operation']) {

@@ -1,23 +1,42 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, useId, watch } from 'vue'
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import { RotateCw, Scissors } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, RotateCw, Scissors } from 'lucide-vue-next'
 import type { DocumentRecord, Operation } from '../api'
 import { formatPages, range } from '../toolPages'
 import PageThumbnail from './PageThumbnail.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   doc: DocumentRecord
   operation: Operation
   groups: number[][]
   angle: number
   disabled: boolean
-}>()
-const emit = defineEmits<{ pages: [pages: number[]]; split: [ranges: string] }>()
+  browse?: boolean
+}>(), { browse: true })
+const emit = defineEmits<{ pages: [pages: number[]]; ranges: [ranges: string] }>()
 const pdf = shallowRef<PDFDocumentProxy>()
 const loadFailed = ref(false)
-const strip = computed(() => ['split', 'rotate', 'extract'].includes(props.operation))
+const strip = computed(() => ['split', 'rotate', 'extract', 'png'].includes(props.operation))
+const sourcePage = ref(1)
+watch([() => props.doc.id, () => props.groups[0]?.[0]], ([, first]) => { sourcePage.value = first ?? 1 }, { immediate: true })
+const sourcePreview = computed(() => props.browse ? sourcePage.value : props.groups[0]?.[0] ?? 1)
+let anchor: number | undefined
+const headingId = useId()
+const grid = ref<HTMLOListElement>()
+const batchSize = 48
+const batch = ref(0)
+const firstVisible = computed(() => batch.value * batchSize + 1)
+const lastVisible = computed(() => Math.min(props.doc.pages, (batch.value + 1) * batchSize))
+const visiblePages = computed(() => range(firstVisible.value, lastVisible.value))
 const pages = computed(() => range(1, props.doc.pages))
+
+function stepBatch(delta: number) {
+  batch.value += delta
+  grid.value?.scrollTo({ top: 0 })
+}
+
+watch(() => props.doc.id, () => { batch.value = 0 })
 const pageOrder = computed(() => {
   const order = new Map<number, number>()
   props.groups.flat().forEach((page, index) => {
@@ -61,47 +80,70 @@ onUnmounted(() => {
   void loadingTask?.destroy().catch(() => {})
 })
 
-function togglePage(page: number) {
+function choosePages(values: number[]) {
+  anchor = undefined
+  emit('pages', values)
+}
+
+function togglePage(page: number, event: MouseEvent) {
+  const selected = pageOrder.value.has(page)
+  if (props.operation === 'png') {
+    emit('ranges', selected ? '' : String(page))
+    return
+  }
   const values = [...pageOrder.value.keys()]
-  emit('pages', pageOrder.value.has(page) ? values.filter((value) => value !== page) : [...values, page])
+  if (event.shiftKey && anchor !== undefined) {
+    const between = range(Math.min(anchor, page), Math.max(anchor, page))
+    if (page < anchor) between.reverse()
+    emit('pages', [...values, ...between.filter((value) => !pageOrder.value.has(value))])
+  } else {
+    anchor = page
+    emit('pages', selected ? values.filter((value) => value !== page) : [...values, page])
+  }
 }
 
 function invert() {
-  emit('pages', pages.value.filter((page) => !pageOrder.value.has(page)))
+  choosePages(pages.value.filter((page) => !pageOrder.value.has(page)))
 }
 
 function toggleCut(page: number) {
   const next = cuts.value.includes(page) ? cuts.value.filter((value) => value !== page) : [...cuts.value, page].sort((a, b) => a - b)
   const endpoints = [0, ...next, props.doc.pages]
-  emit('split', endpoints.slice(1).map((last, index) => formatPages(range(endpoints[index] + 1, last))).join(','))
+  emit('ranges', endpoints.slice(1).map((last, index) => formatPages(range(endpoints[index] + 1, last))).join(','))
 }
 </script>
 
 <template>
-  <section class="tool-page-editor" aria-labelledby="page-editor-heading">
+  <section class="tool-page-editor" :aria-labelledby="headingId">
     <div class="tool-editor-heading">
       <div>
-        <h2 id="page-editor-heading">{{ operation === 'split' ? '分割点' : strip ? '页面预览' : '来源预览' }}</h2>
+        <h2 :id="headingId">{{ operation === 'split' ? '分割点' : strip ? '页面预览' : '来源预览' }}</h2>
         <p v-if="operation === 'split'">点击剪刀在两页之间设分割点，也可在右侧指定范围。</p>
-        <p v-else-if="operation === 'extract'">按输出顺序点击缩略图，角标显示先后顺序。</p>
-        <p v-else-if="operation === 'rotate'">所选页面会按右侧角度即时预览。</p>
+        <p v-else-if="operation === 'extract'">点击决定输出顺序，按住 Shift 可添加连续页。</p>
+        <p v-else-if="operation === 'rotate'">所选页面即时旋转。按住 Shift 可添加连续页。</p>
+        <p v-else-if="operation === 'png'">选中要导出为图片的一页。</p>
       </div>
       <div v-if="operation === 'extract' || operation === 'rotate'" class="tool-selection-actions" role="group" aria-label="批量选页">
-        <button type="button" class="button" :disabled="disabled" @click="emit('pages', pages)">全选</button>
+        <button type="button" class="button" :disabled="disabled" @click="choosePages(pages)">全选</button>
         <button type="button" class="button" :disabled="disabled" @click="invert">反选</button>
-        <button type="button" class="button" :disabled="disabled || !pageOrder.size" @click="emit('pages', [])">清空</button>
+        <button type="button" class="button" :disabled="disabled || !pageOrder.size" @click="choosePages([])">清空</button>
       </div>
     </div>
     <p v-if="loadFailed" class="error" role="alert">暂时无法生成缩略图。<button type="button" class="text-link" @click="load">重试</button></p>
     <p v-else-if="!pdf" class="muted tool-preview-loading" role="status">正在加载页面预览…</p>
-    <ol v-if="strip" class="tool-page-grid" :aria-label="operation === 'split' ? '拆分页面预览' : '页面缩略图选择'">
-      <li v-for="page in pages" :key="page" class="tool-page-cell">
+    <div v-if="strip && doc.pages > batchSize" class="tool-preview-paging tool-grid-paging">
+      <button class="icon-btn" type="button" aria-label="上一组页面" :disabled="batch === 0" @click="stepBatch(-1)"><ChevronLeft :size="17" /></button>
+      <span aria-live="polite">第 {{ firstVisible }}–{{ lastVisible }} 页 / 共 {{ doc.pages }} 页</span>
+      <button class="icon-btn" type="button" aria-label="下一组页面" :disabled="lastVisible === doc.pages" @click="stepBatch(1)"><ChevronRight :size="17" /></button>
+    </div>
+    <ol v-if="strip" ref="grid" class="tool-page-grid" :aria-label="operation === 'split' ? '拆分页面预览' : '页面缩略图选择'">
+      <li v-for="page in visiblePages" :key="page" class="tool-page-cell">
         <div v-if="operation === 'split'" class="tool-page-tile split-page-tile">
           <span class="tool-thumbnail-surface"><PageThumbnail v-if="pdf" :key="doc.id" :pdf="pdf" :page="page" /></span>
           <span>第 {{ page }} 页</span>
         </div>
         <button v-else type="button" class="tool-page-tile" :aria-label="'第 ' + page + ' 页'"
-          :aria-pressed="pageOrder.has(page)" :disabled="disabled" @click="togglePage(page)">
+          :aria-pressed="pageOrder.has(page)" :disabled="disabled" @click="togglePage(page, $event)">
           <span class="tool-thumbnail-surface">
             <PageThumbnail v-if="pdf" :key="doc.id" :pdf="pdf" :page="page"
               :style="operation === 'rotate' && pageOrder.has(page) ? { transform: 'rotate(' + angle + 'deg)' } : undefined" />
@@ -117,8 +159,14 @@ function toggleCut(page: number) {
       </li>
     </ol>
     <div v-else class="tool-source-preview">
-      <PageThumbnail v-if="pdf" :key="doc.id + ':' + (groups[0]?.[0] ?? 1)" :pdf="pdf" :page="groups[0]?.[0] ?? 1" />
-      <span class="muted">第 {{ groups[0]?.[0] ?? 1 }} / {{ doc.pages }} 页</span>
+      <PageThumbnail v-if="pdf" :key="doc.id + ':' + sourcePreview" :pdf="pdf" :page="sourcePreview" />
+      <div class="tool-preview-paging">
+        <button v-if="browse" class="icon-btn" type="button" :disabled="!pdf || sourcePage <= 1"
+          aria-label="预览上一页" @click="sourcePage--"><ChevronLeft :size="17" /></button>
+        <span class="muted" aria-live="polite">第 {{ sourcePreview }} / {{ doc.pages }} 页</span>
+        <button v-if="browse" class="icon-btn" type="button" :disabled="!pdf || sourcePage >= doc.pages"
+          aria-label="预览下一页" @click="sourcePage++"><ChevronRight :size="17" /></button>
+      </div>
     </div>
   </section>
 </template>

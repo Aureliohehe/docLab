@@ -2,14 +2,14 @@
 import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { FileText } from 'lucide-vue-next'
 
-const props = withDefaults(defineProps<{ id: string; page?: number }>(), { page: 1 })
+const props = withDefaults(defineProps<{ id: string; page?: number; artifact?: boolean }>(), { page: 1 })
 const target = ref<HTMLElement>()
 const visible = ref(false)
 const image = ref('')
 const unavailable = ref(false)
 let observer: IntersectionObserver | undefined
 
-watch([visible, () => props.id, () => props.page], async ([onscreen, id, page], _, onCleanup) => {
+watch([visible, () => props.id, () => props.page, () => props.artifact], async ([onscreen, id, page, artifact], _, onCleanup) => {
   if (!onscreen) return
   image.value = ''
   unavailable.value = false
@@ -17,7 +17,7 @@ watch([visible, () => props.id, () => props.page], async ([onscreen, id, page], 
   onCleanup(() => controller.abort())
   try {
     const { loadCover } = await import('../pdf')
-    const preview = await loadCover(id, controller.signal, page)
+    const preview = await loadCover(id, controller.signal, page, artifact)
     if (!controller.signal.aborted) image.value = preview
   } catch {
     if (!controller.signal.aborted) unavailable.value = true

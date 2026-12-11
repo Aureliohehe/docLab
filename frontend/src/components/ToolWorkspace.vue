@@ -6,11 +6,12 @@ import { NModal } from 'naive-ui'
 import { api, json, message, sizeLabel, uploadDocument } from '../api'
 import type { DocumentRecord, Operation, ProcessingTask, WorkspaceSettings } from '../api'
 import { useWorkspace } from '../store'
-import { operations, tools } from '../tools'
+import { operations, outputFormats, tools } from '../tools'
 import { formatPages, MAX_FILE_BYTES, MAX_TASK_BYTES, MAX_TOOL_FILES, MAX_TOOL_PAGES, range, readGroups } from '../toolPages'
 import { useTaskPolling } from '../taskPolling'
 import DocumentCover from './DocumentCover.vue'
 import TaskStatus from './TaskStatus.vue'
+import TaskProgress from './TaskProgress.vue'
 import BrandArt from './BrandArt.vue'
 import ToolLibraryPicker from './ToolLibraryPicker.vue'
 import ToolPageEditor from './ToolPageEditor.vue'
@@ -57,7 +58,7 @@ const addDisabled = computed(() => locked.value || merge.value && documents.valu
 const optionalRanges = computed(() => ['rotate', 'text', 'markdown'].includes(props.operation))
 const rangeHint = computed(() => {
   if (props.operation === 'split') return '每个逗号分隔的范围生成一份 PDF。'
-  if (props.operation === 'png') return '每次导出一页 PNG。'
+  if (props.operation === 'png') return '点击缩略图或输入页码，每次导出一页。'
   if (props.operation === 'rotate') return pickedPages.value ? '点击缩略图调整选页，或直接输入范围。' : '留空旋转全部页面。'
   if (props.operation === 'extract') return '输入顺序即为输出顺序，例如 3,1-2。'
   return '留空转换全部页面。'
@@ -186,6 +187,11 @@ function dropFiles(event: DragEvent) {
   void importFiles(event.dataTransfer?.files)
 }
 
+function dragLeaveFiles(event: DragEvent) {
+  const target = event.currentTarget as HTMLElement
+  if (!(event.relatedTarget instanceof Node) || !target.contains(event.relatedTarget)) draggingFiles.value = false
+}
+
 function dragOverFiles(event: DragEvent) {
   if (addDisabled.value || !event.dataTransfer?.types.includes('Files')) return
   event.preventDefault()
@@ -268,9 +274,9 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
 </script>
 
 <template>
-  <div class="page tool-workspace">
+  <div class="page document-studio tool-workspace" :data-operation="operation">
     <nav class="tool-breadcrumb" aria-label="工具位置">
-      <RouterLink :to="{ name: 'tools' }"><ArrowLeft :size="15" /> 工具</RouterLink><ChevronRight :size="13" /><span aria-current="page">{{ tool.name }}</span>
+      <RouterLink :to="{ name: 'tools', query: { document: doc?.id } }"><ArrowLeft :size="15" /> 工具中心</RouterLink><ChevronRight :size="13" /><span aria-current="page">{{ tool.name }}</span>
     </nav>
     <div class="page-head tool-page-head">
       <div class="tool-workspace-title"><span class="tool-symbol"><component :is="tool.icon" :size="24" /></span><div><h1>{{ tool.name }}</h1><p>{{ tool.description }}</p></div></div>
@@ -281,17 +287,23 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
       <div class="tool-workspace-main">
         <ToolResults v-if="showResults && current?.status === 'succeeded'" :key="current.id"
           :files="current.artifacts" :importing="importing" @continue="continueWith" />
-        <section v-else class="tool-input-panel card" aria-labelledby="tool-input-heading">
-          <div class="tool-editor-heading">
+        <section v-else class="tool-input-panel" aria-labelledby="tool-input-heading">
+          <div class="tool-editor-heading tool-source-heading">
             <div><h2 id="tool-input-heading">{{ merge ? '源文件与顺序' : '源文档' }}</h2>
-              <p>{{ merge ? '从上到下合并，拖拽文件或使用箭头调整顺序。' : '从本地或资料库添加一份 PDF。' }}</p></div>
-            <button v-if="selected.length" class="button" type="button" :disabled="addDisabled" @click="libraryOpen = true"><Plus :size="16" /> {{ merge ? '添加文件' : '更换文件' }}</button>
+              <p>{{ merge ? '从上到下合并，拖拽文件或使用箭头调整顺序。' : selected.length ? '可拖入另一份 PDF 替换当前源文件。' : '从本地或资料库添加一份 PDF。' }}</p></div>
+            <div v-if="selected.length" class="tool-source-actions">
+              <button class="button" type="button" :disabled="addDisabled" @click="libraryOpen = true"><Plus :size="15" /> {{ merge ? '添加文件' : '从资料库更换' }}</button>
+              <button v-if="!merge" class="button" type="button" :disabled="addDisabled" @click="filePicker?.click()"><FileUp :size="15" /> 选择本地 PDF</button>
+            </div>
           </div>
-          <TransitionGroup v-if="selected.length" tag="ol" name="tool-order" class="tool-source-list picked-list">
+          <TransitionGroup v-if="selected.length" tag="ol" name="tool-order" class="tool-source-list picked-list"
+            :class="{ 'tool-drop-over': !merge && draggingFiles }"
+            @dragover="!merge && dragOverFiles($event)" @dragleave="!merge && dragLeaveFiles($event)"
+            @drop.prevent="!merge && dropFiles($event)">
             <li v-for="(item, index) in selected" :key="item.id" :class="{ 'tool-drag-source': dragId === item.id, 'tool-drop-target': dragId !== item.id && dragTarget === index }"
               :draggable="merge && !locked" @dragstart="startDrag($event, item.id)" @dragend="clearOrderDrag"
               @dragover="dragOverOrder($event, index)" @drop="dropOrder($event, index)">
-              <GripVertical v-if="merge" :size="17" class="tool-grip" aria-hidden="true" />
+              <span v-if="merge" class="tool-order-position" aria-hidden="true"><GripVertical :size="15" class="tool-grip" />{{ index + 1 }}</span>
               <button type="button" class="tool-file-cover" :aria-label="'预览 ' + item.name" @click="openSourcePreview(item)"><DocumentCover :id="item.id" /></button>
               <div class="tool-file-identity"><strong :title="item.name">{{ item.name }}</strong>
                 <small>{{ merge ? '顺序 ' + (index + 1) + ' · ' : '' }}{{ item.pages }} 页 · {{ sizeLabel(item.size) }}</small></div>
@@ -304,8 +316,8 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
               </div>
             </li>
           </TransitionGroup>
-          <div class="tool-drop" :class="{ 'tool-drop-over': draggingFiles, 'tool-drop-compact': selected.length }"
-            @dragover="dragOverFiles" @dragleave="draggingFiles = false" @drop.prevent="dropFiles">
+          <div v-if="merge || !selected.length" class="tool-drop" :class="{ 'tool-drop-over': draggingFiles, 'tool-drop-compact': selected.length }"
+            @dragover="dragOverFiles" @dragleave="dragLeaveFiles" @drop.prevent="dropFiles">
             <span class="tool-upload-icon">
               <BrandArt v-if="!selected.length" :kind="merge ? 'merge' : 'index'"><FileUp :size="22" /></BrandArt>
               <FileUp v-else :size="20" />
@@ -319,14 +331,14 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
           </div>
           <input ref="filePicker" class="sr-only" type="file" accept="application/pdf,.pdf" :multiple="merge"
             tabindex="-1" aria-label="导入本地 PDF" data-testid="tool-pdf-import" @change="importFiles(($event.target as HTMLInputElement).files)" />
-          <span v-if="uploadStep" class="sr-only" role="status">{{ uploadStep }}</span>
+          <p v-if="uploadStep" :class="!merge && selected.length ? 'muted tool-preview-loading' : 'sr-only'" role="status">{{ uploadStep }}</p>
           <p v-if="uploadError" class="error tool-upload-error" role="alert">{{ uploadError }}</p>
           <ToolPageEditor v-if="!merge && doc" :key="doc.id" :doc="doc" :operation="operation" :groups="preview.groups"
-            :angle="angle" :disabled="locked" @pages="setPages" @split="setRanges" />
+            :angle="angle" :disabled="locked" @pages="setPages" @ranges="setRanges" />
         </section>
       </div>
 
-      <aside class="tool-run-panel card" aria-labelledby="tool-run-heading">
+      <aside class="tool-run-panel" aria-labelledby="tool-run-heading">
         <h2 id="tool-run-heading">{{ showResults ? '任务状态' : '输出设置' }}</h2>
         <template v-if="!showResults">
           <label v-if="merge" class="field">输出文件名
@@ -351,6 +363,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
             <div><dt>{{ merge || operation === 'rotate' ? '输出页数' : '所选页数' }}</dt><dd>{{ merge || operation === 'rotate' ? sourcePages : pageCount }} 页</dd></div>
             <div v-if="operation === 'rotate'"><dt>旋转页数</dt><dd>{{ summaryPages }} 页</dd></div>
             <div v-if="merge"><dt>源文件总大小</dt><dd>{{ sourceBytes ? sizeLabel(sourceBytes) : '—' }}</dd></div>
+            <div><dt>输出格式</dt><dd>{{ outputFormats[operation] }}</dd></div>
             <div><dt>输出文件</dt><dd>{{ selected.length && !reason ? resultCount + ' 个' : '—' }}</dd></div>
           </dl>
           <ol v-if="operation === 'split' && preview.groups.length" class="tool-split-summary" aria-label="拆分输出预览">
@@ -361,7 +374,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
         <div v-if="current" class="tool-task-status" role="status">
           <TaskStatus :status="current.status" />
           <p v-if="current.status === 'queued'">任务已提交，正在等待处理。</p>
-          <p v-else-if="current.status === 'running'">正在处理 PDF，完成后会在此显示产物。</p>
+          <TaskProgress v-else-if="current.status === 'running'" :task="current" />
           <p v-else-if="current.status === 'succeeded'">已生成 {{ current.artifacts.length }} 个产物。</p>
           <p v-else>可调整参数后重试。</p>
         </div>
@@ -391,7 +404,7 @@ async function continueWith(file: ProcessingTask['artifacts'][number]) {
         <div class="section-head"><h2 id="tool-preview-title">{{ previewDocument.name }}</h2>
           <button type="button" class="icon-btn" aria-label="关闭源文件预览" @click="previewDocument = undefined"><X :size="19" /></button>
         </div>
-        <ToolPageEditor :doc="previewDocument" operation="text" :groups="[[previewPage]]" :angle="0" :disabled="false" />
+        <ToolPageEditor :doc="previewDocument" operation="text" :groups="[[previewPage]]" :angle="0" :disabled="false" :browse="false" />
         <div class="tool-preview-paging">
           <button class="icon-btn" type="button" :disabled="previewPage <= 1" aria-label="预览上一页" @click="previewPage--"><ChevronLeft :size="18" /></button>
           <button class="icon-btn" type="button" :disabled="previewPage >= previewDocument.pages" aria-label="预览下一页" @click="previewPage++"><ChevronRight :size="18" /></button>

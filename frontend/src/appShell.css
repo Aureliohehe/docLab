@@ -61,8 +61,9 @@
   .search-trigger span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 }
 
-/* The home workspace uses paper neutrals while the shared sidebar stays consistent across routes. */
-.home-shell {
+/* Home and Studio share the same paper surfaces. Studio dialogs are teleported outside the shell. */
+:is(.home-shell, .shell:has(.document-studio)),
+:root:has(.document-studio) :is(.tool-picker, .tool-next-dialog, .modal:has(#upload-title)) {
   --shell: #efeeeb;
   --panel: #fdfcf9;
   --surface: #f5f3ee;
@@ -73,8 +74,9 @@
   --paper-line: #d9d5c9;
   --hover: #eeede7;
 }
-.home-shell .topbar-inner { max-width: 1104px; }
-:root[data-theme="dark"] .home-shell {
+:is(.home-shell, .shell:has(.tool-center)) .topbar-inner { max-width: 1104px; }
+:root[data-theme="dark"] :is(.home-shell, .shell:has(.document-studio)),
+:root[data-theme="dark"]:has(.document-studio) :is(.tool-picker, .tool-next-dialog, .modal:has(#upload-title)) {
   --shell: #151616;
   --panel: #1c1d1d;
   --panel-raised: #232525;

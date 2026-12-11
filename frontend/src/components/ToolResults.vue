@@ -4,6 +4,7 @@ import { ArrowRight, ArrowUpRight, Copy, Download, FileText, Image } from 'lucid
 import { artifactUrl, message, sizeLabel } from '../api'
 import type { ProcessingTask } from '../api'
 import { MAX_FILE_BYTES } from '../toolPages'
+import DocumentCover from './DocumentCover.vue'
 
 type Artifact = ProcessingTask['artifacts'][number]
 const props = defineProps<{ files: Artifact[]; importing?: boolean; embedded?: boolean }>()
@@ -77,14 +78,20 @@ async function copyPreview() {
       </li>
     </ul>
     <template v-if="file">
-      <div v-if="kind === 'pdf'" class="tool-result-actions">
-        <a class="button" :href="artifactUrl(file.id, false)" target="_blank" rel="noopener">打开文档 <ArrowUpRight :size="15" /></a>
-        <button v-if="!embedded" type="button" class="button primary" :disabled="importing || file.size > MAX_FILE_BYTES"
-          @click="emit('continue', file)">{{ importing ? '正在导入…' : '继续处理' }} <ArrowRight :size="15" /></button>
-        <template v-if="!embedded">
-          <p v-if="file.size > MAX_FILE_BYTES" class="muted">超过 40 MB 的产物可打开和下载。继续处理需要先减小文件。</p>
-          <p v-else class="muted">继续处理会将这份 PDF 导入资料库。</p>
-        </template>
+      <div v-if="kind === 'pdf'" class="tool-result-pdf">
+        <figure v-if="!embedded" class="tool-result-paper">
+          <DocumentCover :id="file.id" artifact />
+          <figcaption>第 1 页 · {{ file.name }}</figcaption>
+        </figure>
+        <div class="tool-result-actions">
+          <a class="button" :href="artifactUrl(file.id, false)" target="_blank" rel="noopener">打开文档 <ArrowUpRight :size="15" /></a>
+          <button v-if="!embedded" type="button" class="button primary" :disabled="importing || file.size > MAX_FILE_BYTES"
+            @click="emit('continue', file)">{{ importing ? '正在导入…' : '继续处理' }} <ArrowRight :size="15" /></button>
+          <template v-if="!embedded">
+            <p v-if="file.size > MAX_FILE_BYTES" class="muted">超过 40 MB 的产物可打开和下载。继续处理需要先减小文件。</p>
+            <p v-else class="muted">继续处理会将这份 PDF 导入资料库。</p>
+          </template>
+        </div>
       </div>
       <div v-else class="tool-result-preview">
         <img v-if="kind === 'png'" :key="file.id" :src="artifactUrl(file.id, false)" :alt="file.name + ' 预览'"
