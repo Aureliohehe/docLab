@@ -141,7 +141,8 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
         <div class="main-shell">
           <header v-if="!isReader" class="topbar">
             <div class="topbar-inner">
-              <span class="workspace-location">{{ current }}</span>
+              <h1 v-if="route.name === 'library'" class="workspace-location">{{ current }}</h1>
+              <span v-else class="workspace-location">{{ current }}</span>
               <div class="topbar-utilities">
                 <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K" @click="commandsOpen = true"><Search :size="16" /><span>搜索或执行命令</span><kbd aria-hidden="true">⌘ / Ctrl K</kbd></button>
                 <TaskBell v-if="ready" />

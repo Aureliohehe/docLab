@@ -149,3 +149,66 @@ label.notes-property-edit { position: relative; cursor: pointer; }
 }
 
 .notes-article:has(.note-sources) .note-live { flex-grow: 0; }
+
+/* Writing canvas and reading context */
+.notes-workspace { color: var(--ink); }
+.notes-nav { background: var(--surface); }
+.notes-nav-head { display: block; padding-top: var(--space-12); }
+.notes-nav-head > div { gap: 2px; }
+.notes-nav-head h1 { margin-inline-end: auto; font-size: 16px; font-weight: 550; }
+.notes-nav-head .icon-btn { min-width: 30px; }
+.notes-nav-controls { gap: 7px; margin-top: 8px; }
+.notes-categories { gap: 2px; }
+.notes-categories button { min-height: 28px; padding: 3px 6px; font-size: 12px; }
+.notes-categories button[aria-pressed="true"] { color: var(--ink); font-weight: 550; box-shadow: inset 2px 0 var(--focus); }
+.notes-list-meta select { border-color: transparent; }
+.notes-list-meta select:hover { background: var(--hover); }
+.notes-entry { min-width: 0; margin-block-end: 1px; padding-block: 9px; }
+.notes-entry.selected { border-color: transparent; box-shadow: inset 2px 0 var(--focus); }
+.notes-entry-title strong { font-weight: 550; }
+.notes-entry p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.notes-entry-tags span { border-color: transparent; }
+.notes-toolbar { min-height: 46px; }
+.notes-mode select { border-color: transparent; }
+.notes-mode select:hover { background: var(--surface); }
+.notes-insert-menu { margin-inline-start: 1px; }
+.notes-insert-menu .file-action-list { inset-inline: 0 auto; text-align: start; }
+.notes-scroll { background: var(--panel); overscroll-behavior: contain; }
+.notes-article { width: min(100%, 850px); padding-inline: clamp(20px, 4.5vw, 48px); }
+.notes-article-split { width: min(100%, 1230px); padding-inline: clamp(14px, 3vw, 32px); }
+.notes-article input.notes-title { font-size: clamp(26px, 3vw, 33px); font-weight: 600; text-overflow: ellipsis; }
+.notes-property-link { color: var(--focus); background: var(--surface); }
+.notes-property-link:hover { background: var(--hover); }
+.note-kind { background: var(--surface); border: 0; padding-inline: 6px; }
+.notes-updated { font-size: 12px; font-variant-numeric: tabular-nums; }
+.notes-tags { padding-bottom: 14px; }
+.notes-tags button { border-color: transparent; background: var(--surface); }
+.notes-tags button.notes-add-tag { background: transparent; }
+.note-live { gap: 10px; padding-top: 20px; line-height: 1.72; }
+.note-live-block.markdown-body { line-height: 1.72; font-size: var(--type-writing); }
+.note-live-input {
+  field-sizing: content; min-height: 32px; padding: 2px; resize: none; background: transparent;
+}
+.note-live-input:placeholder-shown { min-height: 37px; }
+.note-live-input:focus { outline-color: var(--line); }
+.note-live-input:focus-visible { outline-color: var(--focus); }
+.note-live .markdown-body h1, .note-preview h1 { font-weight: 600; }
+.note-live .markdown-body h2, .note-preview h2 { font-weight: 600; }
+.note-source-card { background: var(--surface); border-color: transparent; border-inline-start-color: var(--focus); box-shadow: none; }
+.note-source-card header span:first-child { font-weight: 550; }
+.note-source-card blockquote { margin-block: 10px; white-space: pre-wrap; }
+.note-source-card footer:has(> span:empty) { justify-content: end; }
+
+.shell:has(.notes-focus) { grid-template: minmax(0, 1fr) / minmax(0, 1fr); transition: none; }
+.shell:has(.notes-focus) > .workspace-sidebar,
+.shell:has(.notes-focus) .topbar,
+.notes-focus :is(.notes-nav, .notes-divider, .notes-format, .notes-toolbar > .icon-btn),
+.notes-focus .notes-tools > .icon-btn:not(.notes-focus-toggle) { display: none; }
+.shell:has(.notes-focus) .main-shell { margin-inline-start: var(--space-8); }
+.notes-focus .notes-toolbar { border-block-end-color: transparent; }
+.notes-focus .notes-focus-toggle { color: var(--focus); background: var(--selected); }
+
+@media (max-width: 720px) {
+  .notes-article { padding-inline: var(--space-20); }
+  .shell:has(.notes-focus) .main-shell { margin: 0; }
+}

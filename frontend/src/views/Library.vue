@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowDownWideNarrow, Clock3, Folder, FolderOpen, FolderPlus, LayoutGrid, Library, List, PanelLeftClose, PanelLeftOpen, Search, Star, Tags, X } from 'lucide-vue-next'
+import { ArrowDownWideNarrow, Clock3, Folder, FolderOpen, FolderPlus, LayoutGrid, Library, List, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Star, Tags, X } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
 import { api, json, message } from '../api'
 import type { DocumentRecord, FolderRecord } from '../api'
 import { useWorkspace } from '../store'
 import LibraryDocumentRow from '../components/LibraryDocumentRow.vue'
+import LibraryInspector from '../components/LibraryInspector.vue'
+import '../library.css'
 import BrandArt from '../components/BrandArt.vue'
 import { readingPosition } from '../reading'
 import { browserPreference } from '../browserPreferences'
@@ -22,6 +24,14 @@ const folderPrefix = 'folder:'
 const navBreakpoint = window.matchMedia('(min-width: 1000px)')
 const navigationOpen = ref(navBreakpoint.matches)
 const navigationToggle = ref<HTMLButtonElement>()
+const inspectorToggle = ref<HTMLButtonElement>()
+const inspectorPanel = ref<InstanceType<typeof LibraryInspector>>()
+const inspectorSetting = browserPreference('doclab-library-inspector', ['open', 'closed'], 'closed')
+const inspectorOpen = ref(navBreakpoint.matches && inspectorSetting.value === 'open')
+const previewId = ref('')
+const dragging = ref<string[]>([])
+const dropFolder = ref('')
+let detailTrigger: HTMLElement | undefined
 const statusError = ref('')
 const refreshingStatus = ref(false)
 let statusTimer: ReturnType<typeof setTimeout> | undefined
@@ -70,7 +80,39 @@ const visible = computed(() => {
 })
 watch([search, tag, collection, order, layout], () => fileScroll.value?.scrollTo(0, 0))
 
-const checked = computed(() => visible.value.filter((doc) => batch.value.includes(doc.id)))
+const batchIds = computed(() => new Set(batch.value))
+const checked = computed(() => visible.value.filter((doc) => batchIds.value.has(doc.id)))
+const inspected = computed(() => {
+  if (checked.value.length === 1) return checked.value[0]
+  return visible.value.find((doc) => doc.id === previewId.value)
+})
+
+watch(() => route.query.document, (id) => {
+  if (typeof id !== 'string' || !store.documents.some((doc) => doc.id === id)) return
+  previewId.value = id
+  inspectorOpen.value = true
+}, { immediate: true })
+
+async function showDetails(id?: string, trigger?: HTMLElement) {
+  if (id) previewId.value = id
+  if (id && checked.value.length === 1 && checked.value[0].id !== id) batch.value = []
+  detailTrigger = trigger
+  inspectorOpen.value = true
+  inspectorSetting.value = 'open'
+  if (window.matchMedia('(max-width: 1179px)').matches) {
+    navigationOpen.value = false
+    await nextTick()
+    inspectorPanel.value?.focusClose()
+  }
+}
+
+async function closeDetails() {
+  inspectorOpen.value = false
+  inspectorSetting.value = 'closed'
+  await nextTick()
+  if (detailTrigger?.isConnected) detailTrigger.focus()
+  else inspectorToggle.value?.focus()
+}
 const allChecked = computed(() => visible.value.length > 0 && checked.value.length === visible.value.length)
 const partialChecked = computed(() => checked.value.length > 0 && !allChecked.value)
 const dialogTitle = computed(() => ({ folder: '新建文件夹', edit: '编辑文档', move: '批量移动文档', delete: '删除文档' })[dialog.value ?? 'edit'])
@@ -125,12 +167,11 @@ function changeLayout(value: 'grid' | 'list') {
   layout.value = value
 }
 
-async function moveSelected() {
-  const ids = checked.value.map((doc) => doc.id)
+async function moveDocuments(ids: string[], folderId: string) {
   const failed = new Set<string>()
   for (const id of ids) {
     try {
-      await store.updateDocument(id, { folder_id: selectedFolder.value || null })
+      await store.updateDocument(id, { folder_id: folderId || null })
     } catch {
       failed.add(id)
     }
@@ -138,6 +179,33 @@ async function moveSelected() {
   batch.value = batch.value.filter((id) => !ids.includes(id) || failed.has(id))
   if (failed.size) throw new Error(`已移动 ${ids.length - failed.size} 份，${failed.size} 份失败，可重试。`)
   notify.success(`已移动 ${ids.length} 份文档`)
+}
+
+function startDocumentDrag(event: DragEvent, id: string) {
+  if (!event.dataTransfer || saving.value) return
+  dragging.value = checked.value.some((doc) => doc.id === id) ? checked.value.map((doc) => doc.id) : [id]
+  event.dataTransfer.setData('text/plain', 'Noema PDF')
+  event.dataTransfer.effectAllowed = 'move'
+}
+function endDocumentDrag() {
+  dragging.value = []
+  dropFolder.value = ''
+}
+function overFolder(event: DragEvent, folder: string) {
+  if (!dragging.value.length || saving.value) return
+  event.preventDefault()
+  dropFolder.value = folder
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+}
+async function moveToFolder(event: DragEvent, folder: string) {
+  if (!dragging.value.length || saving.value) return
+  event.preventDefault()
+  const ids = dragging.value
+  endDocumentDrag()
+  saving.value = true
+  try { await moveDocuments(ids, folder) }
+  catch (cause) { notify.error(message(cause)) }
+  finally { saving.value = false }
 }
 
 onMounted(() => {
@@ -183,7 +251,7 @@ async function save() {
   saving.value = true
   error.value = ''
   try {
-    if (dialog.value === 'move') await moveSelected()
+    if (dialog.value === 'move') await moveDocuments(checked.value.map((doc) => doc.id), selectedFolder.value)
     if (dialog.value === 'folder') {
       const result = await api<FolderRecord>('/folders', json('POST', { name: name.value.trim() }))
       store.folders.push(result)
@@ -212,17 +280,8 @@ async function save() {
 
 <template>
   <div class="page library-page">
-    <div class="page-head library-heading">
-      <div>
-        <button ref="navigationToggle" type="button" class="icon-btn" aria-controls="library-navigation" :aria-expanded="navigationOpen"
-          :aria-label="navigationOpen ? '收起文档分类' : '展开文档分类'" :title="navigationOpen ? '收起文档分类' : '展开文档分类'" @click="navigationOpen = !navigationOpen">
-          <component :is="navigationOpen ? PanelLeftClose : PanelLeftOpen" :size="18" />
-        </button>
-        <h1>资料库</h1>
-      </div>
-      <button class="button" type="button" @click="open('folder')"><FolderPlus :size="16" /> 新建文件夹</button>
-    </div>
-    <div class="library-browser" :class="{ 'library-nav-open': navigationOpen }">
+    <div class="library-browser" :class="{ 'library-nav-open': navigationOpen, 'library-inspector-open': inspectorOpen }"
+      @keydown.esc="inspectorOpen && closeDetails()">
       <aside id="library-navigation" v-show="navigationOpen" class="library-navigation">
         <nav aria-label="资料库分类">
           <button v-for="item in collections" :key="item.id" type="button" :aria-pressed="collection === item.id" @click="chooseCollection(item.id)">
@@ -231,8 +290,17 @@ async function save() {
           <div v-if="sortedFolders.length" class="library-folder-group">
             <h2>文件夹</h2>
             <button v-for="group in sortedFolders" :key="group.id" type="button" :title="group.name"
-              :aria-pressed="collection === folderPrefix + group.id" @click="chooseCollection(folderPrefix + group.id)">
+              :class="{ 'library-folder-target': dropFolder === group.id }"
+              :aria-pressed="collection === folderPrefix + group.id" @click="chooseCollection(folderPrefix + group.id)"
+              @dragover="overFolder($event, group.id)" @dragleave="dropFolder = ''" @drop="moveToFolder($event, group.id)">
               <Folder :size="16" /><span>{{ group.name }}</span>
+            </button>
+          </div>
+          <div v-if="allTags.length" class="library-folder-group">
+            <h2>标签</h2>
+            <button v-for="item in allTags" :key="item" type="button" :title="item" :aria-pressed="tag === item"
+              @click="tag = tag === item ? '' : item; !navBreakpoint.matches && (navigationOpen = false)">
+              <Tags :size="14" /><span>{{ item }}</span>
             </button>
           </div>
         </nav>
@@ -240,7 +308,17 @@ async function save() {
       <section class="library-content" aria-labelledby="library-current">
         <div class="library-controls-head">
           <div class="library-location">
+            <button ref="navigationToggle" type="button" class="icon-btn" aria-controls="library-navigation" :aria-expanded="navigationOpen"
+              :aria-label="navigationOpen ? '收起文档分类' : '展开文档分类'" :title="navigationOpen ? '收起文档分类' : '展开文档分类'" @click="navigationOpen = !navigationOpen">
+              <component :is="navigationOpen ? PanelLeftClose : PanelLeftOpen" :size="17" />
+            </button>
             <h2 id="library-current" :title="collectionName">{{ collectionName }}</h2><span>{{ visible.length }} 份文档</span>
+            <div class="library-location-actions">
+              <button class="icon-btn" type="button" aria-label="新建文件夹" title="新建文件夹" @click="open('folder')"><FolderPlus :size="17" /></button>
+              <button ref="inspectorToggle" class="icon-btn" type="button" :aria-expanded="inspectorOpen"
+                :aria-label="inspectorOpen ? '收起文档详情' : '展开文档详情'" :title="inspectorOpen ? '收起文档详情' : '展开文档详情'"
+                @click="inspectorOpen ? closeDetails() : showDetails()"><PanelRight :size="17" /></button>
+            </div>
           </div>
           <div class="library-toolbar" aria-label="资料库工具">
             <label class="input-icon library-search"><Search :size="16" />
@@ -277,7 +355,8 @@ async function save() {
             </div>
             <ul class="library-items" aria-label="文件列表">
               <LibraryDocumentRow v-for="doc in visible" :key="doc.id" :doc="doc" :page="currentPage(doc)"
-                :checked="batch.includes(doc.id)" :saving-favorite="pendingFavorites.has(doc.id)" :active-tag="tag"
+                :checked="batchIds.has(doc.id)" :inspecting="inspectorOpen && checked.length < 2 && inspected?.id === doc.id" :saving-favorite="pendingFavorites.has(doc.id)" :active-tag="tag"
+                @details="showDetails(doc.id, $event)" @drag="startDocumentDrag($event, doc.id)" @drag-end="endDocumentDrag"
                 @select="selectDocument(doc.id, $event)" @favorite="favorite(doc)" @edit="open('edit', doc)"
                 @remove="open('delete', doc)" @tag="tag = tag === $event ? '' : $event" />
             </ul>
@@ -291,6 +370,11 @@ async function save() {
           </div>
         </div>
       </section>
+      <LibraryInspector v-if="inspectorOpen" ref="inspectorPanel" :doc="inspected" :page="inspected ? currentPage(inspected) : null"
+        :opened="inspected ? reading.get(inspected.id)?.opened ?? 0 : 0"
+        :folder="store.folders.find((folder) => folder.id === inspected?.folder_id)?.name"
+        :batch-count="checked.length" :saving-favorite="Boolean(inspected && pendingFavorites.has(inspected.id))"
+        @close="closeDetails" @favorite="inspected && favorite(inspected)" @move="open('move')" @clear="batch = []" />
     </div>
     <NModal :show="Boolean(dialog)" :mask-closable="!saving" :close-on-esc="!saving" @update:show="!$event && (dialog = null)">
       <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title">

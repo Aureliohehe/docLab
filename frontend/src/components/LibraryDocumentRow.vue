@@ -1,14 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { Download, Ellipsis, Pencil, Star, Trash2 } from 'lucide-vue-next'
 import { dateLabel, fileUrl, sizeLabel } from '../api'
 import type { DocumentRecord } from '../api'
 import DocumentCover from './DocumentCover.vue'
 import DocumentIndexStatus from './DocumentIndexStatus.vue'
 
-const props = defineProps<{ doc: DocumentRecord; page: number | null; checked: boolean; savingFavorite: boolean; activeTag: string }>()
-const emit = defineEmits<{ select: [checked: boolean]; favorite: []; edit: []; remove: []; tag: [name: string] }>()
+const props = defineProps<{ doc: DocumentRecord; page: number | null; checked: boolean; savingFavorite: boolean; activeTag: string; inspecting: boolean }>()
+const emit = defineEmits<{ select: [checked: boolean]; favorite: []; edit: []; remove: []; tag: [name: string]; details: [trigger: HTMLElement]; drag: [event: DragEvent]; dragEnd: [] }>()
 const reader = computed(() => ({ name: 'reader', params: { id: props.doc.id } }))
+const details = ref<HTMLButtonElement>()
+function inspectRow(event: MouseEvent) {
+  if (details.value && !(event.target as Element).closest('button, a, input, summary, label, details')) {
+    emit('details', details.value)
+  }
+}
 const download = computed(() => fileUrl(props.doc.id, true))
 function closeOutside(event: FocusEvent) {
   const menu = event.currentTarget as HTMLDetailsElement
@@ -34,11 +40,15 @@ function remove(event: MouseEvent) {
 </script>
 
 <template>
-  <li class="library-document" :class="{ 'document-selected': checked }">
+  <li class="library-document" :class="{ 'document-selected': checked, 'document-inspecting': inspecting }" @click="inspectRow">
     <input class="library-checkbox" type="checkbox" :checked="checked" :aria-label="'选择 ' + doc.name"
       @change="emit('select', ($event.target as HTMLInputElement).checked)" />
     <div class="library-file-core">
-      <span class="library-cover"><DocumentCover :id="doc.id" /></span>
+      <button ref="details" type="button" class="library-cover" :aria-label="'查看详情 ' + doc.name"
+        :aria-expanded="inspecting" title="查看文档详情；也可拖到文件夹" draggable="true"
+        @dragstart="emit('drag', $event)" @dragend="emit('dragEnd')" @click="details && emit('details', details)">
+        <DocumentCover :id="doc.id" />
+      </button>
       <div class="library-file-info">
         <RouterLink class="doc-name library-file-name" :title="doc.name" translate="no" :to="reader">{{ doc.name }}</RouterLink>
         <div class="library-file-meta">
@@ -51,9 +61,10 @@ function remove(event: MouseEvent) {
       </div>
     </div>
     <div class="library-row-state">
-      <RouterLink v-if="page" class="library-position" :to="reader" :aria-label="`继续阅读 ${doc.name}，第 ${page} / ${doc.pages} 页`">
+      <RouterLink v-if="page" class="library-position" :to="{ ...reader, query: { page } }"
+        title="上次打开的位置" :aria-label="`继续阅读 ${doc.name}，第 ${page} / ${doc.pages} 页`">
         第 {{ page }} / {{ doc.pages }} 页
-        <progress class="reading-progress" :value="page" :max="doc.pages" aria-hidden="true" />
+        <span class="library-position-track" aria-hidden="true"><i :style="{ inlineSize: `${page / doc.pages * 100}%` }"></i></span>
       </RouterLink>
       <span v-else class="library-unread">未阅读</span>
       <DocumentIndexStatus :index="doc.index" />

@@ -62,7 +62,7 @@
 }
 
 /* Home and Studio share the same paper surfaces. Studio dialogs are teleported outside the shell. */
-:is(.home-shell, .shell:has(.document-studio)),
+:is(.home-shell, .shell:has(.document-studio, .library-page, .notes-workspace)),
 :root:has(.document-studio) :is(.tool-picker, .tool-next-dialog, .modal:has(#upload-title)) {
   --shell: #efeeeb;
   --panel: #fdfcf9;
@@ -75,7 +75,7 @@
   --hover: #eeede7;
 }
 :is(.home-shell, .shell:has(.tool-center)) .topbar-inner { max-width: 1104px; }
-:root[data-theme="dark"] :is(.home-shell, .shell:has(.document-studio)),
+:root[data-theme="dark"] :is(.home-shell, .shell:has(.document-studio, .library-page, .notes-workspace)),
 :root[data-theme="dark"]:has(.document-studio) :is(.tool-picker, .tool-next-dialog, .modal:has(#upload-title)) {
   --shell: #151616;
   --panel: #1c1d1d;

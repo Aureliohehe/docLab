@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import {
-  ArrowUpRight, Bold, BookOpen, Check, ChevronDown, Code2, Download, FileText, Heading2, Image,
+  ArrowUpRight, Bold, BookOpen, Check, ChevronDown, Code2, Download, Ellipsis, FileText, Focus, FolderOpen, Heading2, Image,
   Italic, List, ListChecks, NotebookPen, PanelLeft, Plus, Quote, Search, Star, Table2, Trash2,
 } from 'lucide-vue-next'
 import { api, dateLabel, json, message } from '../api'
@@ -41,7 +41,32 @@ const tag = ref('')
 const editingTags = ref(false)
 const tagInput = ref('')
 const nav = ref(true)
-const navWidth = ref(276)
+const navWidth = ref(256)
+const focusedWriting = ref(false)
+const insertMenu = ref<HTMLDetailsElement>()
+
+async function toggleWritingFocus() {
+  const position = scroll.value?.scrollTop ?? 0
+  focusedWriting.value = !focusedWriting.value
+  await nextTick()
+  scroll.value?.scrollTo({ top: position })
+}
+
+function applyFormat(format: typeof formats[number]) {
+  if (insertMenu.value) insertMenu.value.open = false
+  void writer.value?.insert(format.prefix, format.suffix, format.sample)
+}
+
+function dismissInsertMenu(event: KeyboardEvent) {
+  const menu = event.currentTarget as HTMLDetailsElement
+  menu.open = false
+  menu.querySelector('summary')?.focus()
+}
+
+function closeInsertMenu(event: FocusEvent) {
+  const menu = event.currentTarget as HTMLDetailsElement
+  if (!menu.contains(event.relatedTarget as Node | null)) menu.open = false
+}
 const mode = ref<'live' | 'source' | 'split'>('live')
 const writer = ref<InstanceType<typeof NoteWriting>>()
 const scroll = ref<HTMLElement>()
@@ -258,6 +283,11 @@ function beforeUnload(event: BeforeUnloadEvent) {
 }
 
 function shortcuts(event: KeyboardEvent) {
+  if (draft.value && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'f') {
+    event.preventDefault()
+    if (!event.repeat) void toggleWritingFocus()
+    return
+  }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     void save()
@@ -379,14 +409,16 @@ function insertImage(event: Event) {
 </script>
 
 <template>
-  <div class="notes-workspace" :style="{ '--notes-width': navWidth + 'px' }">
-    <aside v-if="nav" class="notes-nav" aria-label="笔记列表">
+  <div class="notes-workspace" :class="{ 'notes-focus': focusedWriting && draft }" :style="{ '--notes-width': navWidth + 'px' }">
+    <aside v-show="nav" class="notes-nav" aria-label="笔记列表">
       <div class="notes-nav-head">
-        <div><h1>笔记</h1><button type="button" class="icon-btn" aria-label="收起笔记列表" title="收起笔记列表" @click="nav = false"><PanelLeft :size="17" /></button></div>
-        <button type="button" class="button primary" @click="newNote"><Plus :size="16" /> 新建笔记</button>
+        <div><h1>笔记</h1>
+          <button type="button" class="icon-btn" aria-label="新建笔记" title="新建笔记" @click="newNote"><Plus :size="17" /></button>
+          <button type="button" class="icon-btn" aria-label="收起笔记列表" title="收起笔记列表" @click="nav = false"><PanelLeft :size="17" /></button>
+        </div>
       </div>
       <div class="notes-nav-controls">
-        <label class="input-icon"><Search :size="15" /><input v-model="search" type="search" placeholder="搜索标题、摘要或标签" aria-label="搜索笔记" /></label>
+        <label class="input-icon"><Search :size="15" /><input v-model="search" type="search" placeholder="搜索笔记" aria-label="搜索笔记" /></label>
         <div class="notes-categories" role="group" aria-label="笔记分类">
           <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category === item.id" @click="category = item.id">{{ item.label }}</button>
         </div>
@@ -405,7 +437,7 @@ function insertImage(event: Event) {
           :aria-current="record?.id === item.id ? 'page' : undefined"
           @click="windowSmall() && (nav = false)"
           :to="{ name: 'notes', query: { id: item.id, document: documentFilter || undefined } }">
-          <div class="notes-entry-title"><strong>{{ item.title }}</strong><Star v-if="item.favorite" :size="13" fill="currentColor" /></div>
+          <div class="notes-entry-title"><strong :title="item.title">{{ item.title }}</strong><Star v-if="item.favorite" :size="13" fill="currentColor" /></div>
           <p v-if="item.excerpt">{{ item.excerpt }}</p>
           <div class="notes-entry-meta">
             <span :title="item.document_id ? docById.get(item.document_id)?.name : undefined">{{ item.document_id ? docById.get(item.document_id)?.name ?? '文档笔记' : item.origin === 'personal' ? '独立笔记' : '来源文档已移除' }}</span>
@@ -415,7 +447,7 @@ function insertImage(event: Event) {
         </RouterLink>
       </div>
     </aside>
-    <div v-if="nav" class="notes-divider" role="separator" tabindex="0" aria-label="调整笔记列表宽度"
+    <div v-show="nav" class="notes-divider" role="separator" tabindex="0" aria-label="调整笔记列表宽度"
       aria-orientation="vertical" :aria-valuenow="navWidth" :aria-valuemin="220" :aria-valuemax="340"
       @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="resizeLeft" @keydown="resizeKey"></div>
     <section class="notes-writing" aria-label="笔记工作区">
@@ -427,15 +459,26 @@ function insertImage(event: Event) {
             <option value="live">实时编辑</option><option value="source">Markdown 源码</option><option value="split">双栏预览</option>
           </select><ChevronDown :size="13" /></label>
           <div class="notes-format" role="group" aria-label="正文格式">
-            <button v-for="format in formats" :key="format.label" type="button" class="icon-btn" :aria-label="format.label" :title="format.label"
-              @pointerdown.prevent @click="writer?.insert(format.prefix, format.suffix, format.sample)">
+            <button v-for="format in formats.slice(0, 4)" :key="format.label" type="button" class="icon-btn" :aria-label="format.label" :title="format.label"
+              @pointerdown.prevent @click="applyFormat(format)">
               <component :is="format.icon" v-if="format.icon" :size="16" /><span v-else>∑</span>
             </button>
-            <span class="notes-tool-divider" aria-hidden="true"></span>
-            <button type="button" class="icon-btn" aria-label="插入图片" title="插入图片" @click="imageInput?.click()"><Image :size="16" /></button>
+            <details ref="insertMenu" class="file-actions notes-insert-menu" @keydown.esc.stop="dismissInsertMenu" @focusout="closeInsertMenu">
+              <summary class="icon-btn" aria-label="更多写作工具" title="更多写作工具" @pointerdown.prevent><Ellipsis :size="18" /></summary>
+              <div class="file-action-list">
+                <button v-for="format in formats.slice(4)" :key="format.label" type="button" @pointerdown.prevent @click="applyFormat(format)">
+                  <component :is="format.icon" v-if="format.icon" :size="15" /><span v-else aria-hidden="true">∑</span>{{ format.label }}
+                </button>
+                <button type="button" @pointerdown.prevent @click="imageInput?.click()"><Image :size="15" /> 插入图片</button>
+              </div>
+            </details>
             <input ref="imageInput" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden @change="insertImage" />
           </div>
           <div class="notes-tools">
+            <button type="button" class="icon-btn notes-focus-toggle" :aria-label="focusedWriting ? '退出专注写作' : '专注写作'"
+              :title="focusedWriting ? '退出专注写作' : '专注写作'" :aria-pressed="focusedWriting"
+              aria-keyshortcuts="Alt+Shift+F"
+              @pointerdown.prevent @click="toggleWritingFocus"><Focus :size="17" /></button>
             <span class="notes-save-state" role="status">
               <template v-if="saveError">保存失败</template>
               <template v-else-if="saving">正在保存…</template>
@@ -464,13 +507,15 @@ function insertImage(event: Event) {
             <button class="text-link" type="button" @click="resolveConflict(true)">恢复本地草稿</button>
             <button class="text-link" type="button" @click="resolveConflict(false)">保留工作区版本</button>
           </div>
-          <input ref="titleInput" v-model="draft.title" class="notes-title" maxlength="120" aria-label="笔记标题" placeholder="无标题笔记" />
+          <input ref="titleInput" v-model="draft.title" class="notes-title" maxlength="120" aria-label="笔记标题" :title="draft.title" placeholder="无标题笔记" />
           <div class="notes-properties">
             <span v-if="record?.origin === 'assistant'" class="note-kind">包含 AI 生成内容</span>
             <span v-else-if="record?.origin === 'excerpt'" class="note-kind">文档摘录</span>
             <RouterLink v-if="linkedDocument" class="notes-property-link" :to="{ name: 'reader', params: { id: linkedDocument.id } }">
               <FileText :size="15" /><span>{{ linkedDocument.name }}</span><ArrowUpRight :size="13" />
             </RouterLink>
+            <RouterLink v-if="linkedDocument" class="notes-property-edit" :to="{ name: 'library', query: { document: linkedDocument.id } }"
+              aria-label="在资料库查看关联文档" title="在资料库查看关联文档"><FolderOpen :size="15" /></RouterLink>
             <label class="notes-property-edit">
               <span>{{ linkedDocument ? '更换关联' : '关联文档' }}</span>
               <select v-model="draft.document_id" aria-label="关联文档"><option :value="null">无关联文档</option>
@@ -483,6 +528,7 @@ function insertImage(event: Event) {
             <button type="button" class="notes-property-edit notes-favorite" :aria-pressed="draft.favorite" @click="draft.favorite = !draft.favorite">
               <Star :size="15" :fill="draft.favorite ? 'currentColor' : 'none'" /> 收藏
             </button>
+            <time v-if="record" class="notes-updated" :datetime="record.updated_at" title="最后编辑时间">{{ dateLabel(record.updated_at) }}</time>
           </div>
           <div class="notes-tags">
             <button v-for="label in draft.tags" :key="label" type="button" :aria-label="'移除标签 ' + label"
