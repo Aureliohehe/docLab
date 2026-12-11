@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, toRefs, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowDownWideNarrow, Clock3, Folder, FolderOpen, FolderPlus, LayoutGrid, Library, List, PanelLeftClose, PanelLeftOpen, PanelRight, Search, Star, Tags, X } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
@@ -17,9 +17,7 @@ const store = useWorkspace()
 const route = useRoute()
 const notify = useMessage()
 const upload = inject<() => void>('open-upload')!
-const search = ref('')
-const tag = ref('')
-const collection = ref('all')
+const { search, tag, collection, order } = toRefs(store.libraryBrowse)
 const folderPrefix = 'folder:'
 const navBreakpoint = window.matchMedia('(min-width: 1000px)')
 const navigationOpen = ref(navBreakpoint.matches)
@@ -42,7 +40,6 @@ const collections = [
   { id: 'favorites', label: '我的收藏', icon: Star },
   { id: 'unfiled', label: '未分类', icon: FolderOpen },
 ]
-const order = ref('recent')
 const layout = browserPreference('doclab-library-layout', ['list', 'grid'], 'list')
 const fileScroll = ref<HTMLElement>()
 const batch = ref<string[]>([])
@@ -88,10 +85,18 @@ const inspected = computed(() => {
 })
 
 watch(() => route.query.document, (id) => {
-  if (typeof id !== 'string' || !store.documents.some((doc) => doc.id === id)) return
+  if (route.name !== 'library' || typeof id !== 'string' || !store.documents.some((doc) => doc.id === id)) return
+  if (!visible.value.some((doc) => doc.id === id)) clearFilters()
   previewId.value = id
   inspectorOpen.value = true
 }, { immediate: true })
+
+function clearFilters() {
+  search.value = ''
+  tag.value = ''
+  collection.value = 'all'
+  if (order.value === 'opened') order.value = 'recent'
+}
 
 async function showDetails(id?: string, trigger?: HTMLElement) {
   if (id) previewId.value = id
@@ -211,14 +216,17 @@ async function moveToFolder(event: DragEvent, folder: string) {
 onMounted(() => {
   navBreakpoint.addEventListener('change', syncNavigation)
   void refreshIndexStates()
+  if (route.query.focus !== 'search' && !route.query.document) fileScroll.value?.scrollTo(0, store.libraryBrowse.scrollTop)
 })
 
 watch([() => route.query.focus, () => route.query.q, searchInput], ([focus, query, input]) => {
   if (route.name !== 'library' || focus !== 'search' || !input) return
+  clearFilters()
   search.value = typeof query === 'string' ? query : ''
   input.focus()
 }, { flush: 'post' })
 
+onBeforeUnmount(() => { store.libraryBrowse.scrollTop = fileScroll.value?.scrollTop ?? 0 })
 onUnmounted(() => {
   closed = true
   clearTimeout(statusTimer)

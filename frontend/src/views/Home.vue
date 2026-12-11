@@ -232,13 +232,13 @@ function dismissMenu(event: KeyboardEvent) {
       </nav>
     </section>
 
-    <section v-if="tasks.length" class="workspace-activity" aria-labelledby="recent-activity">
+    <section v-if="tasks.length || store.tasksError" class="workspace-activity" aria-labelledby="recent-activity">
       <div class="workspace-section-head">
         <h2 id="recent-activity">{{ active ? '处理队列与活动' : '最近活动' }}</h2>
         <RouterLink class="home-section-link" to="/tasks">全部任务 <ArrowRight :size="14" /></RouterLink>
       </div>
       <p v-if="store.tasksError" class="error" role="alert">{{ store.tasksError }}</p>
-      <div class="task-rows"><TaskItem v-for="task in tasks" :key="task.id" :task="task" compact /></div>
+      <div v-if="tasks.length" class="task-rows"><TaskItem v-for="task in tasks" :key="task.id" :task="task" compact /></div>
     </section>
 
     <NModal v-model:show="chooseDocument" auto-focus>

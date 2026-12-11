@@ -1,9 +1,3 @@
-@media (min-width: 751px) {
-  .shell:not(.reading-shell) {
-    transition: grid-template-columns var(--motion-normal) var(--motion-standard);
-  }
-}
-
 .notes-article { animation: note-reveal var(--motion-fast) var(--motion-ease-out) both; }
 @keyframes note-reveal { from { opacity: .94; } }
 

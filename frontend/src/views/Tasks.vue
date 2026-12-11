@@ -74,7 +74,9 @@ function refresh() {
       <button type="button" class="button task-refresh" :disabled="store.tasksLoading" @click="refresh"><RefreshCw :size="15" /> 刷新</button>
     </div>
     <p v-if="store.tasksError" class="error task-center-error" role="alert">{{ store.tasksError }} <button type="button" class="text-link" @click="refresh">重试</button></p>
+    <p v-else-if="!store.tasksReady && !store.tasks.length" class="loading" role="status">正在读取任务…</p>
 
+    <template v-if="store.tasksReady || store.tasks.length">
     <section class="task-center-group" aria-labelledby="active-task-heading">
       <div class="task-group-heading"><h2 id="active-task-heading">进行中的任务</h2><span v-if="active.length">{{ active.length }} 项</span></div>
       <TaskTable v-if="active.length" :tasks="active" label="进行中的任务" :selected="selected" active @open="open" />
@@ -97,6 +99,7 @@ function refresh() {
         <RouterLink v-else-if="!active.length" class="button" :to="{ name: 'tools' }">打开工具 <ArrowRight :size="15" /></RouterLink>
       </div>
     </section>
+    </template>
     <TaskDetails :selected="selected" @open="open" @close="open()" />
   </div>
 </template>

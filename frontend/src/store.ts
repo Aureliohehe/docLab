@@ -10,6 +10,8 @@ export const useWorkspace = defineStore('workspace', () => {
   const tasks = ref<ProcessingTask[]>([])
   const tasksError = ref('')
   const tasksLoading = ref(false)
+  const tasksReady = ref(false)
+  const libraryBrowse = ref({ search: '', tag: '', collection: 'all', order: 'recent', scrollTop: 0 })
   let documentRequest = 0
   let documentVersion = 0
   let taskVersion = 0
@@ -17,7 +19,8 @@ export const useWorkspace = defineStore('workspace', () => {
 
   async function initialize() {
     draftScope.value = (await api<{ draft_scope: string }>('/workspace', { method: 'POST' })).draft_scope
-    await Promise.all([refreshLibrary(), refreshTasks()])
+    void refreshTasks().catch(() => {})
+    await refreshLibrary()
   }
 
   async function refreshDocuments() {
@@ -81,6 +84,7 @@ export const useWorkspace = defineStore('workspace', () => {
           records = await api<ProcessingTask[]>('/tasks')
         } while (version !== taskVersion)
         tasks.value = records
+        tasksReady.value = true
         tasksError.value = ''
       } catch (cause) {
         tasksError.value = message(cause)
@@ -100,7 +104,7 @@ export const useWorkspace = defineStore('workspace', () => {
   }
 
   return {
-    draftScope, documents, folders, tasks, tasksError, tasksLoading, initialize, refreshLibrary, refreshDocuments,
+    draftScope, documents, folders, libraryBrowse, tasks, tasksError, tasksLoading, tasksReady, initialize, refreshLibrary, refreshDocuments,
     rememberDocument, updateDocument, removeDocument, refreshTasks, rememberTask, actOnTask,
   }
 })

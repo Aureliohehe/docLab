@@ -39,8 +39,9 @@ function close() {
     <section ref="panel" aria-label="正在处理的任务" @keydown.esc.stop="close">
       <header><h2>任务进度</h2><small v-if="active.length">{{ active.length }} 项任务</small></header>
       <p v-if="store.tasksError" class="error" role="alert">{{ store.tasksError }}</p>
-      <p v-if="!active.length" class="muted task-bell-empty">暂无进行中的任务。</p>
-      <ul v-else>
+      <p v-else-if="!store.tasksReady && !store.tasks.length" class="muted task-bell-empty" role="status">正在读取任务…</p>
+      <p v-else-if="!active.length" class="muted task-bell-empty">暂无进行中的任务。</p>
+      <ul v-if="active.length">
         <li v-for="task in active" :key="task.id">
           <RouterLink :to="taskDetailLink(task.id)" @click="open = false">
             <strong>{{ taskTool(task.operation).name }}</strong><TaskStatus :status="task.status" />

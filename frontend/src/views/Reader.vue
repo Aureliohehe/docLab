@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, GripHorizontal, Highlighter, Languages, Maximize, MessageCircle, Minus, NotebookPen, PanelLeft, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
+import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, GripHorizontal, Highlighter, Languages, Maximize, MessageCircle, Minus, NotebookPen, PanelLeftClose, PanelLeftOpen, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
 import { useMessage } from 'naive-ui'
 import { AnnotationMode, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
@@ -38,6 +38,7 @@ const renderError = ref('')
 const loading = ref(true)
 const rendering = ref(true)
 const renderedPage = ref<number>()
+const pageChanging = computed(() => renderedPage.value !== page.value)
 const side = ref(true)
 const assistantOpen = ref(false)
 const assistantVisited = ref(false)
@@ -176,7 +177,7 @@ async function toggleFloating() {
 function captureSelection() {
   const value = document.getSelection()
   const layer = textContainer.value
-  if (!layout.value || !scrollArea.value || !sheet.value || !layer || !value?.rangeCount || value.isCollapsed ||
+  if (pageChanging.value || !layout.value || !scrollArea.value || !sheet.value || !layer || !value?.rangeCount || value.isCollapsed ||
       !layer.contains(value.anchorNode) || !layer.contains(value.focusNode)) {
     if (!contextMenu.value?.contains(document.activeElement)) selected.value = undefined
     return
@@ -652,7 +653,10 @@ onUnmounted(() => {
     <header class="reader-toolbar" aria-label="阅读工具栏">
       <RouterLink class="icon-btn reader-back" to="/library" title="返回资料库" aria-label="返回资料库"><ArrowLeft :size="18" /></RouterLink>
       <button v-if="!loading && !loadingError" ref="outlineToggle" class="icon-btn reader-outline-toggle" type="button"
-        aria-label="切换目录侧栏" title="切换目录侧栏" :aria-expanded="side" @click="togglePanel('outline')"><PanelLeft :size="18" /></button>
+        :aria-label="side ? '收起文档导航' : '展开文档导航'" :title="side ? '收起文档导航' : '展开文档导航'"
+        :aria-expanded="side" @click="togglePanel('outline')">
+        <PanelLeftClose v-if="side" :size="18" /><PanelLeftOpen v-else :size="18" />
+      </button>
       <h1 :title="record?.name" :translate="record ? 'no' : undefined">{{ record?.name || '阅读空间' }}</h1>
       <template v-if="!loading && !loadingError">
         <div class="reader-commands reader-paging">
@@ -684,7 +688,7 @@ onUnmounted(() => {
             </div>
           </details>
           <button ref="assistantToggle" class="button assistant-toggle" :class="{ selected: assistantOpen }" aria-label="研究助手"
-            title="研究助手" :aria-expanded="assistantOpen" @click="togglePanel('assistant')"><Sparkles :size="16" /><span>研究助手</span></button>
+            :title="assistantOpen ? '收起研究助手' : '展开研究助手'" :aria-expanded="assistantOpen" @click="togglePanel('assistant')"><Sparkles :size="16" /><span>研究助手</span></button>
         </div>
       </template>
     </header>
@@ -700,6 +704,10 @@ onUnmounted(() => {
     <div v-else ref="layout" class="reader-layout" :style="{ '--outline-width': outlineWidth + 'px', '--assistant-width': assistantWidth + 'px' }">
       <aside v-if="side" ref="outlinePanel" class="reader-outline" aria-label="文档导航" @keydown.esc.stop="closePanel('outline')">
         <div class="reader-nav-header">
+          <div class="reader-nav-heading">
+            <h2>文档导航</h2>
+            <button type="button" class="text-link" aria-label="收起文档导航" @click="closePanel('outline')"><PanelLeftClose :size="15" /> 收起</button>
+          </div>
           <div class="reader-nav-tabs" translate="no" role="group" aria-label="文档导航视图">
             <button type="button" :aria-pressed="navigation === 'outline'" @click="navigation = 'outline'">目录</button>
             <button type="button" :aria-pressed="navigation === 'thumbnails'" @click="navigation = 'thumbnails'">缩略图</button>
@@ -767,16 +775,19 @@ onUnmounted(() => {
         @pointerdown="startDrag($event, 'outline')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'outline')"></div>
       <section ref="scrollArea" class="pdf-surface" aria-label="PDF 页面" tabindex="0" @scroll.passive="selected && captureSelection()" @keydown.esc="selected && clearSelection()">
         <p v-if="renderError" class="error pdf-message" role="alert">{{ renderError }}</p>
-        <p v-else-if="rendering && renderedPage !== page" class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
-        <div ref="sheet" class="pdf-sheet" :class="{ 'pdf-hidden': Boolean(renderError) || renderedPage !== page, 'pdf-rendering': rendering }">
+        <div v-else-if="rendering && pageChanging" class="pdf-render-status">
+          <p class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
+        </div>
+        <div ref="sheet" class="pdf-sheet" :inert="pageChanging"
+          :class="{ 'pdf-hidden': Boolean(renderError) || !renderedPage, 'pdf-page-changing': pageChanging, 'pdf-rendering': rendering }">
           <div ref="pixelLayer" class="pdf-pixels"></div>
           <div class="reader-highlights" aria-hidden="true">
-            <template v-if="noteSource?.page === page">
+            <template v-if="noteSource && noteSource.page === renderedPage">
               <span v-for="(rect, index) in noteSource.rects" :key="index" class="note-source-highlight"
                 :style="{ left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%' }"></span>
             </template>
             <template v-for="mark in marks.highlights" :key="mark.id">
-              <template v-if="mark.page === page">
+              <template v-if="mark.page === renderedPage">
                 <span v-for="(rect, index) in mark.rects" :key="index" :style="{
                   left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%',
                 }"></span>

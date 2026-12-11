@@ -87,7 +87,6 @@
   --gutter: clamp(var(--space-24), 2.5vw, var(--space-32));
   --mobile-gutter: var(--space-16);
   --motion-instant: 80ms;
-  --motion-standard: cubic-bezier(.2, 0, 0, 1);
   --motion-fast: 120ms;
   --motion-normal: 200ms;
   --motion-slow: 300ms;

@@ -28,6 +28,24 @@ async function openReadingActions(page: Page) {
   await page.getByLabel('更多阅读操作', { exact: true }).click()
 }
 
+test('活动暂不可用时仍能打开工作区，恢复后能读取任务', async ({ page }) => {
+  await page.route('**/api/tasks', async (route) => {
+    await route.fulfill({ status: 503, json: { error: { code: 'test_unavailable', message: '暂时无法读取任务。' } } })
+  })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: '你的空间' })).toBeVisible()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
+  await expect(page.getByText('还没有文档')).toBeVisible()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '活动' }).click()
+  const error = page.getByRole('alert').filter({ hasText: '暂时无法读取任务。' })
+  await expect(error).toBeVisible()
+  await expect(page.getByText('暂无历史任务')).toHaveCount(0)
+  await page.unroute('**/api/tasks')
+  await error.getByRole('button', { name: '重试' }).click()
+  await expect(page.getByText('暂无历史任务')).toBeVisible()
+  await expect(error).toHaveCount(0)
+})
+
 test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -480,7 +498,18 @@ test('在阅读器内建立索引、查找原文并流式显示经校验的引�
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2')
 
   await assistant.getByRole('button', { name: '智能问答', exact: true }).click()
-  await assistant.getByRole('combobox', { name: '检索范围' }).selectOption('page')
+  const question = assistant.getByRole('textbox', { name: '问题或关键词' })
+  const scope = assistant.getByRole('combobox', { name: '检索范围' })
+  const composer = assistant.locator('.assistant-input')
+  await scope.selectOption('page')
+  await question.press('Tab')
+  await expect(scope).toBeFocused()
+  await expect(scope).toHaveCSS('outline-style', 'solid')
+  await expect(composer).toHaveCSS('outline-style', 'none')
+  await page.keyboard.press('Shift+Tab')
+  await expect(question).toBeFocused()
+  await expect(question).toHaveCSS('outline-style', 'none')
+  await expect(composer).toHaveCSS('outline-width', '2px')
   await expect(assistant.getByRole('button', { name: '向 AI 提问' })).toBeDisabled()
   await assistant.getByRole('checkbox').check()
   await assistant.getByRole('button', { name: '向 AI 提问' }).click()
@@ -614,7 +643,7 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page.getByLabel('页码', { exact: true })).toHaveValue('3')
   await assistant.getByRole('button', { name: '保存为笔记' }).click()
-  await expect(page.getByRole('heading', { name: '笔记' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: '笔记标题' })).toBeVisible()
   await expect(page.getByText('包含 AI 生成内容')).toBeVisible()
   await expect(page.getByRole('region', { name: '原文引用' })).toContainText('Reference notes')
   await page.getByLabel('笔记编辑模式').selectOption('source')
@@ -1453,6 +1482,15 @@ test('Noema 品牌、旧阅读位置、真实封面和窄目录兼容', async ({
   await expect(nav.locator('[aria-current]')).toHaveCount(1)
   await expect(brand.locator('.brand-wordmark')).toBeHidden()
   const outline = page.locator('.reader-outline')
+  await outline.getByRole('button', { name: '收起文档导航' }).press('Enter')
+  await expect(outline).toBeHidden()
+  const outlineToggle = page.getByRole('button', { name: '展开文档导航' })
+  await expect(outlineToggle).toBeFocused()
+  await expect(outlineToggle).toHaveAttribute('aria-expanded', 'false')
+  await outlineToggle.press('Enter')
+  await expect(outline).toBeVisible()
+  await expect(page.getByRole('button', { name: '收起文档导航' }).first()).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByLabel('页码', { exact: true })).toHaveValue('2')
   const divider = page.getByRole('separator', { name: '调整目录宽度' })
   await divider.focus()
   for (let i = 0; i < 5; i++) await divider.press('ArrowLeft')
@@ -1467,6 +1505,34 @@ test('Noema 品牌、旧阅读位置、真实封面和窄目录兼容', async ({
   const paper = page.locator('.library-document').filter({ hasText: 'Noema 第 2 页阅读记录.pdf' }).locator('.document-cover img')
   await expect(paper).toBeVisible()
   expect(await paper.getAttribute('src')).not.toBe(firstImage)
+})
+
+test('从阅读器返回资料库时保留浏览位置和筛选条件', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('library-return.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'Audit return to library'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.request.post('/api/workspace')
+  const upload = await page.request.post('/api/documents', { multipart: {
+    file: { name: 'library-return.pdf', mimeType: 'application/pdf', buffer: readFileSync(pdf) },
+  } })
+  expect(upload.status()).toBe(201)
+  const { data } = await upload.json()
+  expect((await page.request.patch(`/api/documents/${data.id}`, { data: { tags: ['审查样本'] } })).ok()).toBe(true)
+
+  await page.goto('/library')
+  const search = page.getByRole('searchbox', { name: '搜索文件名或标签' })
+  await search.fill('library-return')
+  const tags = page.getByRole('combobox', { name: '筛选标签' })
+  const order = page.getByRole('combobox', { name: '排序' })
+  await tags.selectOption('审查样本')
+  await order.selectOption('name')
+  await page.getByRole('link', { name: 'library-return.pdf', exact: true }).click()
+  await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '返回资料库' }).click()
+  await expect(search).toHaveValue('library-return')
+  await expect(tags).toHaveValue('审查样本')
+  await expect(order).toHaveValue('name')
 })
 
 test('命令面板使用真实工作区数据，支持键盘和连续导航', async ({ page }, testInfo) => {

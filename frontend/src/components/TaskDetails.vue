@@ -52,7 +52,12 @@ const timeline = computed(() => {
   return entries
 })
 
-watch([() => props.selected, () => brief.value?.status, refresh], async ([id], old, cleanup) => {
+watch(brief, (current, previous) => {
+  if (current && previous?.id === current.id && taskActive(previous) && !taskActive(current) &&
+    loaded.value?.status !== current.status) refresh.value++
+})
+
+watch([() => props.selected, refresh], async ([id], old, cleanup) => {
   if (id !== old?.[0]) {
     loaded.value = undefined
     actionError.value = ''
@@ -82,10 +87,7 @@ async function act(action: 'cancel' | 'retry') {
   actionError.value = ''
   try {
     const result = await store.actOnTask(id, action)
-    if (props.selected === id) {
-      if (action === 'retry') emit('open', result.id)
-      else refresh.value++
-    }
+    if (props.selected === id && action === 'retry') emit('open', result.id)
   } catch (cause) {
     if (props.selected === id) actionError.value = message(cause)
     void store.refreshTasks().catch(() => {})

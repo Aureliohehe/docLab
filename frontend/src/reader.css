@@ -19,8 +19,11 @@
 .panel-divider { flex: 0 0 7px; width: 7px; margin-inline: -3px; z-index: 3; cursor: col-resize; touch-action: none; }
 .panel-divider:is(:hover, :active, :focus-visible) { background: var(--focus); box-shadow: 0 0 0 2px var(--selected); }
 
-.reader-outline { flex: 0 1 var(--outline-width, 238px); min-width: 182px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; border-inline-end: 1px solid var(--line); background: var(--panel); z-index: 2; scroll-padding-top: 96px; scrollbar-gutter: stable; }
+.reader-outline { flex: 0 1 var(--outline-width, 238px); min-width: 182px; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; border-inline-end: 1px solid var(--line); background: var(--panel); z-index: 2; scroll-padding-top: 132px; scrollbar-gutter: stable; }
 .reader-nav-header { position: sticky; top: 0; z-index: 1; padding: 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.reader-nav-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.reader-nav-heading h2 { font-size: 13px; }
+.reader-nav-heading button { min-height: 28px; white-space: nowrap; }
 .reader-nav-tabs, .assistant-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 8px; background: var(--surface); }
 .reader-nav-tabs button, .assistant-modes button { min-height: 30px; border-radius: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .reader-nav-tabs button { min-inline-size: 0; white-space: normal; overflow-wrap: anywhere; }
@@ -64,9 +67,11 @@
 .pdf-pixels { position: absolute; inset: 0; }
 .pdf-pixels canvas { display: block; width: 100%; height: 100%; }
 .pdf-hidden { display: none; }
+.pdf-page-changing { opacity: .55; }
 .pdf-rendering .textLayer { pointer-events: none; }
-.pdf-message { text-align: center; font-size: 13px; }
-.pdf-message[role="status"] { width: fit-content; margin: var(--space-12) auto; padding: var(--space-8) var(--space-16); color: var(--muted); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); }
+.pdf-render-status { position: sticky; top: var(--space-8); z-index: 1; height: 0; pointer-events: none; }
+.pdf-message { margin: 0; text-align: center; font-size: 13px; }
+.pdf-message[role="status"] { width: fit-content; margin-inline: auto; padding: var(--space-8) var(--space-16); color: var(--muted); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); }
 .reader-highlights { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
 .reader-highlights span { position: absolute; background: #ffd34e90; border-radius: 2px; }
 .selection-bar { position: absolute; z-index: 6; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; max-width: min(326px, calc(100% - 16px)); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-float); box-shadow: var(--shadow-overlay); transform: translateY(-100%); }
@@ -153,8 +158,9 @@
 .history-turn small { color: var(--muted); }
 .assistant-composer { flex: none; max-height: 58%; overflow: auto; display: grid; gap: 6px; padding: var(--space-12) var(--space-16); border-top: 1px solid var(--line); background: var(--panel); }
 .assistant-input { display: grid; padding: 6px; gap: 3px; border: 1px solid var(--line); border-radius: 12px; }
-.assistant-input:focus-within { border-color: var(--focus); }
 .assistant-input textarea { width: 100%; min-width: 0; min-height: 46px; resize: vertical; padding: 5px; color: var(--ink); background: transparent; border-radius: 5px; font-size: 13px; }
+.assistant-input:has(> textarea:focus-visible) { outline: 2px solid var(--focus); outline-offset: -1px; }
+.assistant-input:has(> textarea:focus-visible) > textarea:focus-visible { outline: none; }
 .assistant-input textarea::placeholder { color: var(--muted); }
 .composer-actions { display: flex; justify-content: space-between; align-items: center; gap: 5px; }
 .composer-actions select { width: auto; max-width: 55%; min-height: 30px; padding: 3px 4px; font-size: 12px; }
