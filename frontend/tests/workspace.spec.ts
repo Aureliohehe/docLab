@@ -600,7 +600,7 @@ test('OCR 在页数上限内可用，超限时可跳到预选原件的拆分工�
     await page.getByTestId('pdf-upload').setInputFiles(pdf)
     const uploaded = page.getByRole('link', { name, exact: true })
     await expect(uploaded).toBeVisible()
-    await page.getByRole('button', { name: /^OCR 识别 提取扫描文字/ }).click()
+    await page.getByRole('button', { name: 'OCR 识别', exact: true }).click()
     const picker = page.getByRole('dialog', { name: 'OCR 识别' })
     await expect(picker.getByRole('combobox').getByRole('option', { name: 'ocr-21.pdf' })).toHaveCount(0)
     if (pages === 20) {
@@ -1020,7 +1020,11 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
         return bounds ? { x: bounds.x, width: bounds.width } : null
       })
       if (layout.mode !== 'workspace') expect(bounds).not.toBeNull()
-      if (layout.mode === 'standard' && bounds) {
+      if (layout.path === '/' && bounds) {
+        const surface = await main.boundingBox()
+        expect(bounds.width).toBeLessThanOrEqual(1104)
+        expect(bounds.x + bounds.width / 2).toBeCloseTo(surface!.x + surface!.width / 2, 0)
+      } else if (layout.mode === 'standard' && bounds) {
         const geometry = { x: bounds.x, width: bounds.width }
         if (standardBounds) expect(geometry).toEqual(standardBounds)
         standardBounds = geometry
@@ -1155,7 +1159,7 @@ test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page 
   const { data: record } = await upload.json()
   await page.reload()
   await expect(hero).toHaveCount(0)
-  await expect(page.locator('.smart-illustration img')).toHaveCount(4)
+  await expect(page.getByRole('navigation', { name: 'PDF 快捷工具' }).getByRole('link')).toHaveCount(4)
   await expect(page.locator('.recent-cover img')).toBeVisible()
   await capture(page, 'motion-home')
 
@@ -1180,7 +1184,11 @@ test('品牌素材、阅读器悬浮动效与减少动态效果', async ({ page 
   }
   await capture(page, 'motion-tools')
 
-  await page.goto(`/reader/${record.id}`)
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }).click()
+  const preview = await page.locator('.home-lead .recent-cover img').boundingBox()
+  expect(preview).not.toBeNull()
+  await page.mouse.click(preview!.x + preview!.width / 2, preview!.y + preview!.height / 2)
+  await expect(page).toHaveURL(new RegExp(`/reader/${record.id}$`))
   await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '研究助手', exact: true }).click()
   const assistant = page.getByRole('complementary', { name: '研究助手' })
@@ -1248,13 +1256,19 @@ test('Noema 品牌、旧阅读位置、真实封面和窄目录兼容', async ({
   const covers = page.locator('.recent-document')
   const recent = covers.filter({ hasText: 'Noema 第 2 页阅读记录.pdf' })
   const broken = covers.filter({ hasText: 'Noema cover request failure.pdf' })
+  await expect(recent).toHaveClass(/home-lead/)
   await expect(recent.locator('.document-cover img')).toBeVisible()
   await expect(broken.locator('.cover-unavailable')).toBeVisible()
   await expect(recent.getByText('第 2 / 3 页')).toBeVisible()
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await expect(nav.getByRole('link', { name: '打开最近阅读：Noema 第 2 页阅读记录.pdf' })).toBeVisible()
+  await expect(nav.locator('[aria-current]')).toHaveCount(1)
   await page.unrouteAll()
   const firstImage = await recent.locator('.document-cover img').getAttribute('src')
   await recent.getByRole('link', { name: /继续阅读/ }).click()
   await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeVisible()
+  await expect(nav.getByRole('link', { name: '资料库' })).toHaveAttribute('aria-current', 'location')
+  await expect(nav.locator('[aria-current]')).toHaveCount(1)
   await expect(brand.locator('.brand-wordmark')).toBeHidden()
   const outline = page.locator('.reader-outline')
   const divider = page.getByRole('separator', { name: '调整目录宽度' })

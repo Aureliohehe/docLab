@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUpFromLine, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-vue-next'
+import { ArrowUpFromLine, FileText, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-vue-next'
 import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
@@ -16,6 +16,7 @@ import { taskActive } from './tasks'
 import { dark, toggleTheme } from './theme'
 import { browserPreference } from './browserPreferences'
 import { operations } from './tools'
+import { readingPosition } from './reading'
 import './taskCenter.css'
 import './appShell.css'
 
@@ -29,6 +30,14 @@ const uploadDialog = ref<InstanceType<typeof UploadDialog>>()
 const mainContent = ref<HTMLElement>()
 const navigation = browserPreference('doclab-navigation', ['full', 'compact'], 'full')
 const isReader = computed(() => route.name === 'reader')
+const currentPage = computed(() => isReader.value ? 'library' : route.name)
+const recentDocuments = computed(() => {
+  if (isReader.value || navigation.value === 'compact') return []
+  return store.documents.map((doc) => ({ doc, ...readingPosition(doc.id) }))
+    .filter(({ doc, opened, page }) => opened || page && page <= doc.pages)
+    .sort((a, b) => b.opened - a.opened)
+    .slice(0, 3)
+})
 const layout = computed(() => {
   if (route.name === 'settings') return 'focused'
   if (isReader.value || route.name === 'library' || route.name === 'notes' ||
@@ -94,15 +103,27 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
     <NMessageProvider>
       <TaskAlerts v-if="ready" />
       <a href="#main-content" class="skip-link" @click.prevent="mainContent?.focus()">跳到主要内容</a>
-      <div class="shell" :class="{ 'reading-shell': isReader, 'nav-compact': isReader || navigation === 'compact' }">
+      <div class="shell" :class="{ 'reading-shell': isReader, 'nav-compact': isReader || navigation === 'compact', 'home-shell': route.name === 'home' }">
         <aside class="workspace-sidebar">
           <RouterLink class="brand" to="/" aria-label="Noema 首页" title="Noema 首页"><BrandLogo /></RouterLink>
           <nav aria-label="主导航">
-            <RouterLink v-for="item in nav" :key="item.name" :to="item.path" :aria-label="item.label" :title="item.label"
-              :class="{ 'nav-preferences': item.name === 'settings', 'nav-tools': item.name === 'tools', 'nav-current': route.name === item.name || item.name === 'library' && isReader }"
-              :aria-current="route.name === item.name ? 'page' : undefined">
-              <component :is="item.icon" :size="16" /> <span>{{ item.label }}</span>
-            </RouterLink>
+            <template v-for="item in nav" :key="item.name">
+              <div v-if="item.name === 'settings' && recentDocuments.length" class="sidebar-recent">
+                <p id="sidebar-recent-title">最近阅读</p>
+                <ul aria-labelledby="sidebar-recent-title">
+                  <li v-for="{ doc } in recentDocuments" :key="doc.id">
+                    <RouterLink :to="{ name: 'reader', params: { id: doc.id } }" :aria-label="`打开最近阅读：${doc.name}`" :title="doc.name">
+                      <FileText :size="14" aria-hidden="true" /> <span translate="no">{{ doc.name }}</span>
+                    </RouterLink>
+                  </li>
+                </ul>
+              </div>
+              <RouterLink :to="item.path" :aria-label="item.label" :title="item.label"
+                :class="{ 'nav-preferences': item.name === 'settings', 'nav-tools': item.name === 'tools', 'nav-current': currentPage === item.name }"
+                :aria-current="currentPage === item.name ? (isReader ? 'location' : 'page') : undefined">
+                <component :is="item.icon" :size="16" /> <span>{{ item.label }}</span>
+              </RouterLink>
+            </template>
           </nav>
           <div class="sidebar-bottom">
             <button v-if="!isReader" class="theme-button nav-toggle" type="button"

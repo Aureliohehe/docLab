@@ -263,19 +263,11 @@ input.library-checkbox:indeterminate::after { content: ''; width: 7px; height: 2
 .index-status[data-tone="success"] { color: var(--success); }
 .index-status[data-tone="pending"] { color: var(--info); }
 .library-uploaded { font-size: 11px; }
-.recent-document-actions .reading-progress { width: 48px; }
 :root[data-density="compact"] { --gap: 16px; --document-row-height: 58px; }
 :root[data-density="compact"] .main-content:is(.layout-standard, .layout-focused) { padding-block: var(--space-16) var(--space-32); }
-:root[data-density="compact"] .recent-document { padding: 6px; }
-:root[data-density="compact"] .recent-cover { width: 48px; height: 57px; }
-:root[data-density="compact"] .recent-cover .document-cover { width: 35px; height: 47px; }
 :root[data-density="compact"] .document-list .library-file-core .library-cover { height: 47px; }
 :root[data-density="compact"] .document-list .library-file-core .document-cover { width: 33px; height: 43px; }
 :root[data-density="compact"] .task-entry { padding-block: 6px; }
-.reading-position { display: grid; gap: 1px; justify-items: end; }
-.reading-position small { color: var(--muted); white-space: nowrap; }
-.continue-reading { display: inline-flex; align-items: center; gap: 3px; min-height: 23px; color: var(--focus); font-size: 12px; white-space: nowrap; }
-.continue-reading:hover { text-decoration: underline; text-underline-offset: 2px; }
 .file-actions { position: relative; margin-inline-start: auto; }
 .file-actions summary { cursor: pointer; list-style: none; }
 .file-actions summary::-webkit-details-marker { display: none; }
@@ -286,10 +278,6 @@ input.library-checkbox:indeterminate::after { content: ''; width: 7px; height: 2
 .file-action-list button[aria-disabled="true"] { cursor: wait; opacity: .65; }
 .file-action-list svg { color: var(--muted); }
 
-.command-bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.command-bar a { display: flex; align-items: center; gap: 9px; min-height: 43px; padding: 5px 11px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--panel); font-size: 13px; font-weight: 500; }
-.command-bar a:is(:hover, :focus-visible) { color: var(--focus); border-color: var(--focus); }
-.command-bar .tool-arrow { margin-inline-start: auto; color: var(--muted); }
 .quiet-control { display: inline-flex; align-items: center; gap: 7px; padding: 4px 8px; min-height: 32px; color: var(--ink); border-radius: var(--control-radius); font-size: 13px; white-space: nowrap; text-align: start; }
 .quiet-control svg { color: var(--muted); }
 .quiet-control:hover { background: var(--hover); }
@@ -318,9 +306,6 @@ input.library-checkbox:indeterminate::after { content: ''; width: 7px; height: 2
   .task-artifacts { grid-column: 2 / -1; }
 }
 @media (max-width: 520px) {
-  .command-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .reading-position { min-width: 55px; }
-  .reading-position small { font-size: 11px; }
   .quiet-control { padding-inline: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {
