@@ -225,6 +225,23 @@ def test_note_source_ownership_validation_and_metadata_retention(setup):
     assert client.get(path).json()["data"]["sources"] == note["sources"]
 
 
+def test_note_body_matches_are_literal_and_workspace_scoped(setup):
+    client, _, app = setup
+    other = TestClient(app)
+    path = "/api/notes/body-matches"
+    needle = "原文 Evidence_100%"
+    assert other.get(path, params={"q": needle}).status_code == 401
+    assert other.post("/api/workspace").status_code == 200
+    note = client.post("/api/notes", json={"title": "论文札记", "body": "正文前段。" * 120 + needle})
+    assert note.status_code == 201
+    assert client.post("/api/notes", json={"title": needle, "body": "原文 EvidenceX100Y"}).status_code == 201
+    assert other.post("/api/notes", json={"title": "原文", "body": needle}).status_code == 201
+    assert client.get(path, params={"q": needle.lower()}).json()["data"] == [note.json()["data"]["id"]]
+    assert len(other.get(path, params={"q": needle}).json()["data"]) == 1
+    assert note.json()["data"]["id"] not in other.get(path, params={"q": needle}).json()["data"]
+    assert client.get(path, params={"q": "   "}).json()["data"] == []
+
+
 def test_legacy_note_reference_survives_markdown_edits(setup):
     client, pdf, _ = setup
     doc = upload(client, pdf)

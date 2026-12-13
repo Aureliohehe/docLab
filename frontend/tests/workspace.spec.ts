@@ -366,6 +366,10 @@ test('工具中心传递源文档、连续提取页面并还原真实结果', as
   await picker.getByRole('radio', { name: '选择 studio-source.pdf' }).check()
   await picker.getByRole('button', { name: '添加所选文件' }).click()
   await expect(selected).toBeVisible()
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
+  await page.getByRole('button', { name: '查看详情 studio-source.pdf', exact: true }).click()
+  await page.getByRole('complementary', { name: '文档详情' }).getByRole('link', { name: '处理 PDF', exact: true }).click()
+  await expect(selected).toBeVisible()
   await page.getByRole('region', { name: '页面管理' }).getByRole('link', { name: /^提取页面/ }).click()
   await expect(page.getByRole('button', { name: '移除 studio-source.pdf' })).toBeVisible()
   await page.getByRole('button', { name: '第 3 页', exact: true }).click()
@@ -489,6 +493,13 @@ test('窄屏阅读器在模型未配置时仍可检索原文', async ({ page }, 
   await expect(assistant).toBeHidden()
   await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await page.getByRole('button', { name: '研究助手', exact: true }).click()
+  await assistant.getByRole('button', { name: '文档摘要', exact: true }).click()
+  await assistant.getByRole('link', { name: '配置 AI 模型' }).click()
+  const modelSettings = page.getByRole('region', { name: 'AI 模型服务' })
+  await modelSettings.getByRole('link', { name: '返回阅读器' }).click()
+  await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeVisible()
+  await expect(assistant.getByRole('button', { name: '文档摘要', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('在阅读器内建立索引、查找原文并流式显示经校验的引用', async ({ page }, testInfo) => {
@@ -1667,4 +1678,30 @@ test('命令面板笔记查询失败时可继续导航并用键盘重试', async
   await expect(query).toHaveValue('重新连接')
   await expect(dialog.getByRole('option', { name: /重试验证笔记/, selected: true })).toBeVisible()
   await expect(dialog.getByRole('status')).toBeEmpty()
+})
+
+test('笔记列表能搜索摘要之外的正文并在查询失败后重试', async ({ page }) => {
+  await page.request.post('/api/workspace')
+  const created = await page.request.post('/api/notes', { data: {
+    title: '论文复查摘录', body: '复查论文原文和实验安排。'.repeat(45) + '\n\n最后一段包含 ZetaEvidence804。',
+  } })
+  expect(created.status()).toBe(201)
+  await page.goto('/notes')
+  const list = page.getByRole('complementary', { name: '笔记列表' })
+  const entry = list.getByRole('link', { name: /论文复查摘录/ })
+  await expect(entry).toBeVisible()
+  await expect(entry).not.toContainText('ZetaEvidence804')
+  await page.route('**/api/notes/body-matches?*', (route) => route.fulfill({
+    status: 503, json: { error: { code: 'test_unavailable', message: '暂时无法搜索正文。' } },
+  }), { times: 1 })
+  const search = list.getByRole('searchbox', { name: '搜索笔记' })
+  await search.fill('zetaevidence804')
+  await expect(list.getByRole('status')).toContainText('暂时无法搜索正文。')
+  await list.getByRole('button', { name: '重试' }).click()
+  await expect(search).toBeFocused()
+  await expect(entry).toBeVisible()
+  await search.fill('完全不同的关键词')
+  await expect(list.getByText('没有匹配的笔记。')).toBeVisible()
+  await search.clear()
+  await expect(entry).toBeVisible()
 })

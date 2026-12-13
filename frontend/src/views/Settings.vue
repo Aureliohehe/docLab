@@ -19,6 +19,17 @@ const themes = [
 ] as const
 const route = useRoute()
 const store = useWorkspace()
+const readerReturn = computed(() => {
+  if (route.hash !== '#model-service') return
+  const document = store.documents.find((item) => item.id === route.query.document)
+  const page = typeof route.query.page === 'string' && /^[1-9]\d*$/.test(route.query.page) ? Number(route.query.page) : 0
+  if (!document || page > document.pages || page < 1) return
+  return {
+    name: 'reader',
+    params: { id: document.id },
+    query: { page, assistant: route.query.assistant === 'summary' ? 'summary' : 'question' },
+  }
+})
 const modelSection = ref<HTMLElement>()
 const current = ref<WorkspaceSettings>()
 const storage = ref<WorkspaceStorage>()
@@ -324,6 +335,9 @@ onMounted(() => {
           </form>
           <p v-if="modelSaveError || modelState === 'failed'" class="error preferences-model-error" role="alert">{{ modelSaveError || modelNotice }}</p>
           <p v-else-if="modelNotice" class="preferences-success" role="status">{{ modelNotice }}</p>
+        </div>
+        <div v-if="readerReturn" class="preferences-actions">
+          <RouterLink class="button" :to="readerReturn">返回阅读器</RouterLink>
         </div>
       </section>
 

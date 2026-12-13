@@ -35,6 +35,11 @@ const saving = ref(false)
 const loadError = ref('')
 const saveError = ref('')
 const search = ref('')
+const searchField = ref<HTMLInputElement>()
+const searchTerm = computed(() => search.value.trim())
+const bodyMatches = ref(new Set<string>())
+const bodySearchState = ref<'idle' | 'loading' | 'error'>('idle')
+const bodySearchRetry = ref(0)
 const category = ref<'all' | 'document' | 'independent' | 'favorite'>('all')
 const sort = ref('recent')
 const tag = ref('')
@@ -81,15 +86,37 @@ const pdfDocument = computed(() => pdf.value ? docById.value.get(pdf.value.id) :
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== baseline.value)
 const tags = computed(() => [...new Set(notes.value.flatMap((item) => item.tags))].sort((a, b) => a.localeCompare(b, 'zh')))
 const visibleNotes = computed(() => {
-  const needle = search.value.toLocaleLowerCase().trim()
+  const needle = searchTerm.value.toLocaleLowerCase()
   return notes.value.filter((item) => {
     if (documentFilter.value && item.document_id !== documentFilter.value) return false
     const associated = item.document_id || item.origin !== 'personal'
     if (category.value === 'document' && !associated || category.value === 'independent' && associated ||
         category.value === 'favorite' && !item.favorite || tag.value && !item.tags.includes(tag.value)) return false
     const name = item.document_id ? docById.value.get(item.document_id)?.name : ''
-    return [item.title, item.excerpt, name, ...item.tags].some((value) => value?.toLocaleLowerCase().includes(needle))
+    return bodyMatches.value.has(item.id) ||
+      [item.title, item.excerpt, name, ...item.tags].some((value) => value?.toLocaleLowerCase().includes(needle))
   }).sort((a, b) => sort.value === 'title' ? a.title.localeCompare(b.title, 'zh') : b.updated_at.localeCompare(a.updated_at))
+})
+watch([searchTerm, notes, bodySearchRetry], ([needle], _, cleanup) => {
+  bodyMatches.value = new Set()
+  bodySearchState.value = needle ? 'loading' : 'idle'
+  if (!needle) return
+  const controller = new AbortController()
+  const delay = window.setTimeout(async () => {
+    try {
+      const ids = await api<string[]>('/notes/body-matches?' + new URLSearchParams({ q: needle }), { signal: controller.signal })
+      if (!controller.signal.aborted) {
+        bodyMatches.value = new Set(ids)
+        bodySearchState.value = 'idle'
+      }
+    } catch {
+      if (!controller.signal.aborted) bodySearchState.value = 'error'
+    }
+  }, 160)
+  cleanup(() => {
+    window.clearTimeout(delay)
+    controller.abort()
+  })
 })
 const categories = [
   { id: 'all', label: '全部笔记' }, { id: 'document', label: '文档笔记' },
@@ -418,7 +445,7 @@ function insertImage(event: Event) {
         </div>
       </div>
       <div class="notes-nav-controls">
-        <label class="input-icon"><Search :size="15" /><input v-model="search" type="search" placeholder="搜索笔记" aria-label="搜索笔记" /></label>
+        <label class="input-icon"><Search :size="15" /><input ref="searchField" v-model="search" type="search" maxlength="500" placeholder="搜索笔记标题或正文" aria-label="搜索笔记" /></label>
         <div class="notes-categories" role="group" aria-label="笔记分类">
           <button v-for="item in categories" :key="item.id" type="button" :aria-pressed="category === item.id" @click="category = item.id">{{ item.label }}</button>
         </div>
@@ -432,7 +459,11 @@ function insertImage(event: Event) {
         </div>
       </div>
       <div class="notes-nav-list">
-        <p v-if="!visibleNotes.length && !loading" class="muted">{{ search || category !== 'all' || tag ? '没有匹配的笔记。' : '在这里浏览你的笔记与文档摘录。' }}</p>
+        <p v-if="bodySearchState === 'loading'" class="muted" role="status">正在搜索正文…</p>
+        <p v-else-if="bodySearchState === 'error'" class="muted" role="status">暂时无法搜索正文。
+          <button type="button" class="text-link" @click="searchField?.focus(); bodySearchRetry++">重试</button>
+        </p>
+        <p v-else-if="!visibleNotes.length && !loading" class="muted">{{ searchTerm || category !== 'all' || tag ? '没有匹配的笔记。' : '在这里浏览你的笔记与文档摘录。' }}</p>
         <RouterLink v-for="item in visibleNotes" :key="item.id" class="notes-entry" :class="{ selected: record?.id === item.id }"
           :aria-current="record?.id === item.id ? 'page' : undefined"
           @click="windowSmall() && (nav = false)"

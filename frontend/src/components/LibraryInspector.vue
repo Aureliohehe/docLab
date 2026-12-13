@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ArrowUpRight, BookOpen, FileText, Plus, Sparkles, Star, X } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, FileText, Plus, Sparkles, Star, Wrench, X } from 'lucide-vue-next'
 import { api, dateLabel, sizeLabel } from '../api'
 import type { DocumentRecord, NoteSummary } from '../api'
 import DocumentCover from './DocumentCover.vue'
@@ -65,6 +65,9 @@ watch([id, reload], async ([document], _, onCleanup) => {
           </RouterLink>
           <RouterLink class="button" :to="{ ...reader, query: { assistant: 'question', page: page ?? undefined } }">
             <Sparkles :size="15" /> 研究助手
+          </RouterLink>
+          <RouterLink class="button" :to="{ name: 'tools', query: { document: doc.id } }">
+            <Wrench :size="15" /> 处理 PDF
           </RouterLink>
         </div>
         <dl class="library-inspector-facts">

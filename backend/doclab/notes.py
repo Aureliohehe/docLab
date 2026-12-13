@@ -1,9 +1,9 @@
 import re
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .dependencies import owned, owner, session
@@ -107,6 +107,16 @@ def list_notes(document_id: str | None = None, key: str = Depends(owner), db: Se
         owned(db, Document, key, document_id)
         query = query.where(Note.document_id == document_id)
     return {"data": [note_view(item, doc, summary=True) for item, doc in db.execute(query.order_by(Note.updated_at.desc()))]}
+
+
+@router.get("/body-matches")
+def match_note_bodies(q: Annotated[str, Query(min_length=1, max_length=500)],
+                      key: str = Depends(owner), db: Session = Depends(session)):
+    needle = q.strip().lower()
+    if not needle:
+        return {"data": []}
+    ids = select(Note.id).where(Note.workspace_id == key, func.instr(func.lower(Note.body), needle) > 0)
+    return {"data": list(db.scalars(ids))}
 
 
 @router.get("/{note_id}")

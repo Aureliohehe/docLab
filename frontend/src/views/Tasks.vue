@@ -58,7 +58,7 @@ function refresh() {
 <template>
   <div class="page task-center">
     <div class="page-head task-center-heading">
-      <div><h1>活动</h1><p>查看 PDF 处理、文档索引与 OCR 的进度和结果。</p></div>
+      <div><h1>活动</h1><p>可搜索最近 100 条任务，以及较早的进行中任务。</p></div>
     </div>
     <div class="task-center-toolbar" aria-label="任务筛选">
       <label class="input-icon task-search"><Search :size="16" />

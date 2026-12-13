@@ -444,7 +444,9 @@ onUnmounted(() => {
       <p v-if="mode !== 'search' && configError" class="error" role="alert">{{ configError }} <button type="button" class="text-link" @click="loadConfig">重试</button></p>
       <div v-else-if="mode !== 'search' && config && !config.available" class="assistant-model-link">
         <p>模型服务未配置</p>
-        <RouterLink class="text-link" :to="{ name: 'settings', hash: '#model-service' }">配置 AI 模型 <ArrowUpRight :size="14" /></RouterLink>
+        <RouterLink class="text-link" :to="{ name: 'settings', hash: '#model-service', query: { document: id, page, assistant: mode } }">
+          配置 AI 模型 <ArrowUpRight :size="14" />
+        </RouterLink>
         <button type="button" class="text-link" @click="openMode('search')">使用原文检索</button>
       </div>
 
