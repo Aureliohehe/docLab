@@ -3,7 +3,7 @@ import { computed, inject, nextTick, ref, watch } from 'vue'
 import type { Component } from 'vue'
 import { useRouter } from 'vue-router'
 import type { RouteLocationRaw } from 'vue-router'
-import { ArrowUpFromLine, BookOpen, FileText, Moon, NotebookPen, Plus, Search, Sun, X } from 'lucide-vue-next'
+import { ArrowUpFromLine, BookOpen, FileText, Moon, NotebookPen, Plus, Search, SearchX, Sun, X } from 'lucide-vue-next'
 import { api } from '../api'
 import type { NoteSummary } from '../api'
 import { useWorkspace } from '../store'
@@ -65,6 +65,12 @@ const commands = computed<Command[]>(() => {
   return [...docs, ...matchedNotes, ...builtIn.value.filter((item) => normalize([item.label, item.terms, item.context].join(' ')).includes(input))]
 })
 const selected = computed(() => commands.value.find((command) => command.id === activeId.value) ?? commands.value[0])
+const feedback = computed(() => {
+  if (!search.value) return ''
+  if (notesState.value === 'loading') return '正在搜索笔记…'
+  if (notesState.value === 'error') return '暂时无法搜索笔记。'
+  return commands.value.length ? '' : '没有匹配的文档、笔记或命令。'
+})
 
 watch(open, async (shown) => {
   if (!shown) {
@@ -102,6 +108,16 @@ watch([open, request], async ([shown], _, onCleanup) => {
 function close() {
   panel.value?.close()
   open.value = false
+}
+
+function clearQuery() {
+  query.value = ''
+  field.value?.focus()
+}
+
+function retryNotes() {
+  field.value?.focus()
+  request.value++
 }
 
 async function execute(command: Command) {
@@ -143,6 +159,7 @@ function keyboard(event: KeyboardEvent) {
           aria-label="搜索文档、笔记和命令" aria-controls="command-results" aria-autocomplete="list"
           :aria-expanded="commands.length > 0" :aria-activedescendant="selected ? 'command-' + selected.id : undefined"
           placeholder="搜索文档、笔记和命令…" @keydown="keyboard" />
+        <button v-if="query" class="command-clear" type="button" @click="clearQuery">清空</button>
         <button class="icon-btn" type="button" aria-label="关闭命令面板" title="关闭命令面板" @click="close"><X :size="16" /></button>
       </div>
       <ul v-show="commands.length" id="command-results" ref="results" class="command-results" role="listbox" aria-label="搜索结果">
@@ -153,8 +170,11 @@ function keyboard(event: KeyboardEvent) {
           <small v-if="command.context">{{ command.context }}</small>
         </li>
       </ul>
-      <p v-if="!commands.length" class="command-feedback" role="status">{{ notesState === 'loading' ? '正在搜索笔记…' : '没有匹配的文档、笔记或命令。' }}</p>
-      <div v-if="search && notesState === 'error'" class="command-feedback">暂时无法搜索笔记。<button type="button" class="text-link" @click="request++">重试</button></div>
+      <div :class="{ 'command-feedback': feedback, 'command-empty': !commands.length }">
+        <SearchX v-if="!commands.length && notesState === 'ready'" :size="22" aria-hidden="true" />
+        <p role="status">{{ feedback }}</p>
+        <button v-if="search && notesState === 'error'" type="button" class="text-link" @click="retryNotes">重试</button>
+      </div>
       <footer class="command-help"><span><kbd>↑</kbd> <kbd>↓</kbd> 选择</span><span><kbd>Enter</kbd> 打开</span><span><kbd>Esc</kbd> 关闭</span></footer>
     </div>
   </dialog>

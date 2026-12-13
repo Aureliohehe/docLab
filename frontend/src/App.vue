@@ -29,6 +29,7 @@ const commandsOpen = ref(false)
 const uploadDialog = ref<InstanceType<typeof UploadDialog>>()
 const mainContent = ref<HTMLElement>()
 const navigation = browserPreference('doclab-navigation', ['full', 'compact'], 'full')
+const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
 const isReader = computed(() => route.name === 'reader')
 const currentPage = computed(() => isReader.value ? 'library' : route.name)
 const recentDocuments = computed(() => {
@@ -67,7 +68,7 @@ useTaskPolling(() => ready.value && !document.hidden, undefined,
   () => route.name === 'tasks' || store.tasks.some(taskActive) ? 1200 : 4000)
 
 function shortcut(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !ready.value || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+  if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.shiftKey || !ready.value || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
   if (!commandsOpen.value && (uploading.value || document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]'))) return
   event.preventDefault()
   commandsOpen.value = !commandsOpen.value
@@ -121,7 +122,9 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
               <RouterLink :to="item.path" :aria-label="item.label" :title="item.label"
                 :class="{ 'nav-preferences': item.name === 'settings', 'nav-tools': item.name === 'tools', 'nav-current': currentPage === item.name }"
                 :aria-current="currentPage === item.name ? (isReader ? 'location' : 'page') : undefined">
-                <component :is="item.icon" :size="16" /> <span>{{ item.label }}</span>
+                <component :is="item.icon" :size="16" aria-hidden="true" />
+                <span :class="{ 'nav-label-wide': item.name === 'settings' }">{{ item.label }}</span>
+                <span v-if="item.name === 'settings'" class="nav-label-short" aria-hidden="true">设置</span>
               </RouterLink>
             </template>
           </nav>
@@ -144,7 +147,9 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
               <h1 v-if="route.name === 'library'" class="workspace-location">{{ current }}</h1>
               <span v-else class="workspace-location">{{ current }}</span>
               <div class="topbar-utilities">
-                <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K" @click="commandsOpen = true"><Search :size="16" /><span>搜索或执行命令</span><kbd aria-hidden="true">⌘ / Ctrl K</kbd></button>
+                <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K" @click="commandsOpen = true">
+                  <Search :size="16" aria-hidden="true" /><span>搜索或执行命令</span><kbd aria-hidden="true">{{ searchShortcut }}</kbd>
+                </button>
                 <TaskBell v-if="ready" />
                 <button class="button shell-upload" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
               </div>
