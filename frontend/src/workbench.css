@@ -1,5 +1,5 @@
 .layout-standard > .workspace-home { max-width: var(--home-width); container-type: inline-size; }
-.workspace-home .workspace-heading { min-height: 38px; margin: 4px 0 clamp(18px, 2.5cqi, 28px); }
+.workspace-home .workspace-heading { min-height: 38px; margin: 4px 0 clamp(16px, 2cqi, 22px); }
 .workspace-home h1 { font-size: clamp(25px, 3.8cqi, 30px); font-weight: 600; letter-spacing: -.028em; }
 .home-import {
   position: relative;
@@ -67,8 +67,8 @@ a.button.import-library:hover { background: var(--emerald-dark); }
 .recent-files, .home-note-list { list-style: none; margin: 0; padding: 0; }
 .recent-files { display: grid; gap: var(--space-8); }
 .workspace-home .recent-document {
-  position: relative; display: grid; grid-template-columns: 48px minmax(0, 1fr) auto;
-  align-items: center; gap: var(--space-12); min-width: 0; min-height: 82px; padding: 10px var(--space-12);
+  position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) auto;
+  align-items: center; gap: var(--space-12); min-width: 0; min-height: 72px; padding: 7px var(--space-12);
   border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-raised);
   transition: border-color var(--motion-fast), background-color var(--motion-fast);
 }
@@ -88,17 +88,17 @@ a.button.import-library:hover { background: var(--emerald-dark); }
   border-radius: var(--control-radius); color: var(--focus); font-size: 12px; font-weight: 550; white-space: nowrap;
 }
 .continue-reading:not(.button):hover { background: var(--selected); }
-.workspace-home .recent-cover { display: grid; place-items: center; width: 48px; height: 60px; border-radius: 6px; background: var(--paper-field); }
-.workspace-home .recent-cover .document-cover { width: 38px; height: 50px; border-radius: 3px; }
+.workspace-home .recent-cover { display: grid; place-items: center; width: 44px; height: 56px; border-radius: 6px; background: var(--paper-field); }
+.workspace-home .recent-cover .document-cover { width: 34px; height: 46px; border-radius: 3px; }
 .workspace-home .home-lead {
   grid-template-columns: minmax(0, .82fr) minmax(0, 1fr);
-  gap: 0; min-height: 200px; padding: 0; margin-bottom: var(--space-4);
+  gap: 0; min-height: 192px; padding: 0; margin-bottom: var(--space-4);
   border-radius: var(--radius-dialog); background: var(--panel); box-shadow: var(--shadow-low);
 }
 .workspace-home .home-lead:is(:hover, :focus-within) { border-color: var(--control-line); }
 .workspace-home .home-lead:active { background: var(--selected); }
 .workspace-home .home-lead .recent-cover {
-  align-self: stretch; width: 100%; height: auto; min-height: 200px; padding: var(--space-16);
+  align-self: stretch; width: 100%; height: auto; min-height: 192px; padding: var(--space-16);
   border-radius: calc(var(--radius-dialog) - 1px) 0 0 calc(var(--radius-dialog) - 1px);
 }
 .workspace-home .home-lead .document-cover { width: min(100%, 120px); height: 160px; border-radius: 3px; }
@@ -143,7 +143,7 @@ a.button.import-library:hover { background: var(--emerald-dark); }
 .home-note-source svg { flex: none; }
 .home-note-source > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.workspace-tools, .workspace-activity { margin-top: clamp(var(--space-24), 3cqi, var(--space-32)); }
+.workspace-tools, .workspace-activity { margin-top: var(--space-24); }
 .workspace-tools { padding: var(--space-12) var(--space-16) var(--space-16); border: 1px solid var(--line); border-radius: var(--radius-dialog); background: var(--surface); }
 .workspace-tools .workspace-section-head { margin-bottom: var(--space-8); }
 .home-quick-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-8); }

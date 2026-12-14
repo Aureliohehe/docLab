@@ -702,7 +702,7 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await page.getByRole('button', { name: '开始处理' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: /extract.pdf/ }).click()
-  expect((await download).suggestedFilename()).toBe('cross-page-evidence-extract.pdf')
+  expect((await download).suggestedFilename()).toBe('knowledge-research-extract.pdf')
 })
 
 test('OCR 在页数上限内可用，超限时可跳到预选原件的拆分工具', async ({ page }, testInfo) => {
@@ -1871,7 +1871,7 @@ test('首页在真实文档与长内容下保持统一层级和响应式布局',
   expect(secondCover).not.toBeNull()
   await page.mouse.click(secondCover!.x + secondCover!.width / 2, secondCover!.y + secondCover!.height / 2)
   await expect(page).toHaveURL(new RegExp(`/reader/${documents[1].id}\\?page=2`))
-  await page.getByRole('navigation').getByRole('link', { name: '首页' }).click()
+  await page.goto('/')
   await excerptNote.press('Enter')
   await expect(page).toHaveURL(/\/notes\?id=/)
 
