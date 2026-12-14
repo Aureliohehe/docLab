@@ -119,6 +119,18 @@ def test_isolation_and_validation(setup):
     assert oversized.status_code == 413
 
 
+def test_artifact_download_name_uses_source_snapshot(setup):
+    client, pdf, _ = setup
+    document = upload(client, pdf, "research.pdf")
+    result = task(client, "extract", [document["id"]], "1")
+    artifact = result["artifacts"][0]
+    assert artifact["name"] == "research-extract.pdf"
+    assert client.delete(f"/api/documents/{document['id']}").status_code == 204
+    response = client.get(f"/api/artifacts/{artifact['id']}/file")
+    assert response.status_code == 200
+    assert 'filename="research-extract.pdf"' in response.headers["content-disposition"]
+
+
 def test_named_output_can_be_reused_without_duplicate_import(setup):
     client, pdf, _ = setup
     original = upload(client, pdf)

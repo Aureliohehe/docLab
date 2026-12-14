@@ -34,6 +34,9 @@ test('活动暂不可用时仍能打开工作区，恢复后能读取任务', as
   })
   await page.goto('/')
   await expect(page.getByRole('heading', { name: '你的空间' })).toBeVisible()
+  const homeActivity = page.getByRole('region', { name: '最近活动' })
+  await expect(homeActivity.getByRole('alert')).toContainText('暂时无法读取任务。')
+  await expect(homeActivity.getByRole('button', { name: '重试' })).toBeEnabled()
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '资料库' }).click()
   await expect(page.getByText('还没有文档')).toBeVisible()
   await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '活动' }).click()
@@ -44,6 +47,8 @@ test('活动暂不可用时仍能打开工作区，恢复后能读取任务', as
   await error.getByRole('button', { name: '重试' }).click()
   await expect(page.getByText('暂无历史任务')).toBeVisible()
   await expect(error).toHaveCount(0)
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '首页' }).click()
+  await expect(homeActivity.getByText('暂无处理记录。')).toBeVisible()
 })
 
 test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
@@ -139,7 +144,13 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await capture(page, 'result')
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: /extract.pdf/ }).click()
-  expect((await download).suggestedFilename()).toBe('extract.pdf')
+  expect((await download).suggestedFilename()).toBe('course-research-extract.pdf')
+  await page.getByRole('navigation').getByRole('link', { name: '首页' }).click()
+  const homeArtifact = page.locator('.workspace-activity').getByRole('link', { name: /course-research-extract.pdf/ })
+  await expect(homeArtifact).toBeVisible()
+  const renamedDownload = page.waitForEvent('download')
+  await homeArtifact.click()
+  expect((await renamedDownload).suggestedFilename()).toBe('course-research-extract.pdf')
   await page.getByRole('navigation').getByRole('link', { name: '活动' }).click()
   await expect(page).toHaveURL(/\/tasks(?:\?|$)/)
   const history = page.getByRole('table', { name: '历史任务' })
@@ -308,7 +319,7 @@ test('工具工作空间支持批量导入、可视化选页和产物接力', as
   await expect(page.getByLabel('页码范围')).toHaveValue('1-2,3-6')
   await expect(page.getByRole('list', { name: '拆分输出预览' }).getByRole('listitem')).toHaveCount(2)
   await run.click()
-  await expect(page.getByRole('link', { name: '下载 split-2.pdf' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '下载 工具合并-split-2.pdf' })).toBeVisible()
   const result = page.getByRole('region', { name: '处理结果' })
   const leadPreview = result.locator('.tool-result-paper img')
   await expect(leadPreview).toBeVisible()
@@ -327,7 +338,7 @@ test('工具工作空间支持批量导入、可视化选页和产物接力', as
   await secondPage.click()
   await expect(secondPage).toHaveAttribute('aria-pressed', 'true')
   await run.click()
-  await expect(page.getByRole('link', { name: '下载 rotate.pdf' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '下载 工具合并-split-1-rotate.pdf' })).toBeVisible()
   await page.getByRole('button', { name: '继续处理' }).click()
   await next.getByRole('link', { name: 'PDF 转 Markdown', exact: true }).click()
   await page.getByLabel('页码范围').fill('2')
@@ -691,7 +702,7 @@ test('回放会话、整理 Markdown 笔记、跳回原文并下载提取页', a
   await page.getByRole('button', { name: '开始处理' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: /extract.pdf/ }).click()
-  expect((await download).suggestedFilename()).toBe('extract.pdf')
+  expect((await download).suggestedFilename()).toBe('cross-page-evidence-extract.pdf')
 })
 
 test('OCR 在页数上限内可用，超限时可跳到预选原件的拆分工具', async ({ page }, testInfo) => {
@@ -1222,7 +1233,7 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
       if (layout.mode !== 'workspace') expect(bounds).not.toBeNull()
       if (['/', '/tools'].includes(layout.path) && bounds) {
         const surface = await main.boundingBox()
-        expect(bounds.width).toBeLessThanOrEqual(1104)
+        expect(bounds.width).toBeLessThanOrEqual(layout.path === '/' ? 1240 : 1104)
         expect(bounds.x + bounds.width / 2).toBeCloseTo(surface!.x + surface!.width / 2, 0)
       } else if (layout.mode === 'standard' && bounds) {
         const geometry = { x: bounds.x, width: bounds.width }
@@ -1704,4 +1715,169 @@ test('笔记列表能搜索摘要之外的正文并在查询失败后重试', as
   await expect(list.getByText('没有匹配的笔记。')).toBeVisible()
   await search.clear()
   await expect(entry).toBeVisible()
+})
+
+test('首页在真实文档与长内容下保持统一层级和响应式布局', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('home-layout.pdf')
+  execFileSync('uv', ['run', 'python', 'tests/pdf_fixture.py', pdf, 'Noema Home Layout'], {
+    cwd: fileURLToPath(new URL('../../backend/', import.meta.url)),
+  })
+  await page.request.post('/api/workspace')
+  const names = [
+    '首页主文档.pdf',
+    '研究方法与证据-' + '超长文件名用于检查截断与扫读-'.repeat(4) + '.pdf',
+    '研究样本三.pdf',
+    '研究样本四.pdf',
+  ]
+  const documents = []
+  for (const name of names) {
+    const response = await page.request.post('/api/documents', { multipart: {
+      file: { name, mimeType: 'application/pdf', buffer: readFileSync(pdf) },
+    } })
+    expect(response.status()).toBe(201)
+    documents.push((await response.json()).data)
+  }
+  await page.addInitScript((items) => {
+    items.forEach(({ id }, index) => {
+      localStorage.setItem('doclab-reading-time:' + id, String(400 - index * 100))
+      if (index < 3) localStorage.setItem('doclab-reading-page:' + id, String(index + 1))
+    })
+  }, documents)
+  for (const [title, documentId] of [
+    [`第 2 页摘录 · ${names[1]}`, documents[1].id],
+    ['研究结论与后续问题', documents[0].id],
+    ['没有关联文档的笔记', null],
+  ]) {
+    const response = await page.request.post('/api/notes', { data: {
+      title, document_id: documentId,
+      body: '摘要需要稳定地限制在两行之内，同时保留足够清晰的阅读层级。'.repeat(12),
+      ...(title.startsWith('第 2 页摘录') ? { source: { page: 2, text: '真实摘录内容', rects: [] } } : {}),
+    } })
+    expect(response.status()).toBe(201)
+  }
+
+  const submitted = new Date().toISOString()
+  const source = (index: number) => ({
+    id: documents[index].id, name: documents[index].name, pages: 3, size: documents[index].size,
+  })
+  const running = {
+    id: 'home-running', operation: 'ocr', document_id: documents[0].id, source_ids: [documents[0].id],
+    source_documents: [source(0)], status: 'running', error: null, created_at: submitted,
+    started_at: submitted, finished_at: null, progress: { completed: 1, total: 3 }, result: null, artifacts: [],
+  }
+  const failed = {
+    id: 'home-failed', operation: 'rotate', document_id: documents[1].id, source_ids: [documents[1].id],
+    source_documents: [source(1)], status: 'failed', error: '测试失败状态', created_at: submitted,
+    started_at: submitted, finished_at: submitted, progress: null, result: null, artifacts: [],
+  }
+  const succeeded = {
+    id: 'home-succeeded', operation: 'extract', document_id: documents[0].id, source_ids: [documents[0].id],
+    source_documents: [source(0)], status: 'succeeded', error: null, created_at: submitted,
+    started_at: submitted, finished_at: submitted, progress: null, result: { output_pages: [2] },
+    artifacts: [{ id: 'home-artifact', name: '首页主文档-extract.pdf', size: 1280 }],
+  }
+  const cancelled = { ...failed, id: 'home-cancelled', status: 'cancelled', error: null }
+  let currentTasks = [running, failed, succeeded]
+  await page.route('**/api/tasks', (route) => route.fulfill({ json: { data: currentTasks } }))
+  await page.route('**/api/assistant/config', (route) => route.fulfill({ json: { data: { available: true } } }))
+  await page.route('**/api/settings', (route) => route.fulfill({ json: { data: {
+    png: true, ocr_languages: ['eng'], ocr_language: 'eng', ocr_max_pages: 20, storage: 'local', version: 'test',
+    model: 'test-model', destination: 'https://example.com', model_base_url: 'https://example.com',
+    model_source: 'workspace', model_key_saved: true,
+  } } }))
+
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/')
+  const quick = page.locator('.home-quick-actions')
+  await expect(quick).toHaveCount(1)
+  const quickItems = quick.locator(':scope > *')
+  await expect(quickItems).toHaveCount(7)
+  await expect(quickItems.nth(0)).toHaveText(/向文档提问/)
+  await expect(quickItems.nth(1)).toHaveText(/文档索引/)
+  await expect(quickItems.nth(2)).toHaveText(/OCR 识别/)
+  await expect(quickItems.nth(3)).toHaveText(/合并 PDF/)
+  expect(await quick.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(4)
+  const controlSizes = await quickItems.evaluateAll((elements) => elements.map((element) => ({
+    width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
+  })))
+  for (const size of controlSizes) {
+    expect(size.width).toBeCloseTo(controlSizes[0].width, 0)
+    expect(size.height).toBeCloseTo(controlSizes[0].height, 0)
+  }
+  await quickItems.first().focus()
+  await expect(quickItems.first()).toHaveCSS('outline-width', '2px')
+  const search = page.getByRole('button', { name: '搜索或执行命令' })
+  expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(240)
+  await expect(search).toHaveAttribute('title', /Ctrl K|⌘ K/)
+
+  const recentDocuments = page.locator('.recent-document')
+  await expect(recentDocuments).toHaveCount(4)
+  const longTitle = recentDocuments.nth(1).locator('.recent-file-link')
+  await expect(longTitle).toHaveAttribute('title', names[1])
+  await expect(longTitle).toHaveCSS('text-overflow', 'ellipsis')
+  const listBounds = await recentDocuments.evaluateAll((elements) => elements.slice(1).map((element) => ({
+    x: element.getBoundingClientRect().x, width: element.getBoundingClientRect().width,
+  })))
+  expect(listBounds[1].x).toBeCloseTo(listBounds[0].x, 0)
+  expect(listBounds[1].width).toBeCloseTo(listBounds[0].width, 0)
+
+  const excerptNote = page.locator('.home-note-row').filter({ hasText: '第 2 页摘录' })
+  await expect(excerptNote.locator('.home-note-title')).toHaveText('第 2 页摘录')
+  await expect(excerptNote.locator('.home-note-source')).toHaveText(names[1])
+  await expect(excerptNote.locator('.home-note-source')).toHaveAttribute('title', names[1])
+  await expect(excerptNote.locator('.home-note-excerpt')).toHaveCSS('-webkit-line-clamp', '2')
+  await expect(page.locator('.home-note-row')).toHaveCount(3)
+
+  const activity = page.locator('.workspace-activity')
+  await expect(activity.locator('.home-activity-head')).toHaveText(/操作类型.*文档.*状态.*时间.*下载/)
+  await expect(activity.getByText('处理中', { exact: true })).toBeVisible()
+  await expect(activity.getByRole('progressbar')).toHaveAttribute('value', '1')
+  await expect(activity.getByText('失败', { exact: true })).toBeVisible()
+  await expect(activity.getByRole('link', { name: /重新配置任务/ })).toBeVisible()
+  await expect(activity.getByRole('link', { name: /查看详情并重试/ })).toHaveAttribute('href', '/tasks?selected=home-failed')
+  const homeDownload = activity.getByRole('link', { name: /extract.pdf/ })
+  await expect(homeDownload).toHaveAttribute('download', '首页主文档-extract.pdf')
+  const headerColumns = await activity.locator('.home-activity-head > span').evaluateAll(
+    (elements) => elements.map((element) => element.getBoundingClientRect().left),
+  )
+  const rowColumns = await activity.locator('.task-entry').first().locator(':scope > :nth-child(-n+5)').evaluateAll(
+    (elements) => elements.map((element) => element.getBoundingClientRect().left),
+  )
+  expect(rowColumns).toEqual(headerColumns)
+  await capture(page, 'home-refined-1440')
+
+  for (const width of [2560, 1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 })
+    await expect(page.getByRole('heading', { name: '你的空间' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    expect(await page.locator('.workspace-home').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    expect(await activity.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const columns = width === 390 ? 2 : 4
+    await expect.poll(() => quick.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(columns)
+    const contentColumns = await page.locator('.home-content-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
+    expect(contentColumns).toBe(width === 390 ? 1 : 2)
+    if (width === 2560) await capture(page, 'home-refined-2560')
+    if (width === 1024) await capture(page, 'home-refined-1024')
+    if (width === 390) {
+      await capture(page, 'home-refined-mobile')
+      await activity.scrollIntoViewIfNeeded()
+      await capture(page, 'home-refined-mobile-activity')
+    }
+  }
+
+  const cover = recentDocuments.nth(1).locator('.recent-cover')
+  await cover.scrollIntoViewIfNeeded()
+  const secondCover = await cover.boundingBox()
+  expect(secondCover).not.toBeNull()
+  await page.mouse.click(secondCover!.x + secondCover!.width / 2, secondCover!.y + secondCover!.height / 2)
+  await expect(page).toHaveURL(new RegExp(`/reader/${documents[1].id}\\?page=2`))
+  await page.getByRole('navigation').getByRole('link', { name: '首页' }).click()
+  await excerptNote.press('Enter')
+  await expect(page).toHaveURL(/\/notes\?id=/)
+
+  currentTasks = [cancelled]
+  await page.goto('/')
+  await expect(page.locator('.workspace-activity').getByText('已取消', { exact: true })).toBeVisible()
+  const accessibility = await new AxeBuilder({ page }).analyze()
+  expect(accessibility.violations).toEqual([])
 })

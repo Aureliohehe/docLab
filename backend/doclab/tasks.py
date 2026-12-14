@@ -16,13 +16,25 @@ from .service import ACTIVE_TASKS, Problem, check_queue, page_groups, task_sourc
 router = APIRouter()
 
 
+def artifact_name(task: Task, name: str) -> str:
+    if task.parameters.get("output_name"):
+        return name
+    sources = task.parameters.get("source_documents") or []
+    source_name = sources[0].get("name", "") if sources else ""
+    base = source_name[:-4] if source_name.lower().endswith(".pdf") else source_name
+    if not base or name.startswith(f"{base}-"):
+        return name
+    # Leave room for the operation suffix when the result is imported back as a PDF.
+    return f"{base[:180 - len(name) - 1]}-{name}"
+
+
 def view(task: Task, service):
     return {"id": task.id, "operation": task.operation, "status": task.status, "error": task.error,
             "created_at": task.created_at, "started_at": task.started_at, "finished_at": task.finished_at,
             "source_ids": task.parameters["documents"], "source_documents": task.parameters.get("source_documents", []),
             "progress": service.task_progress(task), "result": task.result,
             "document_id": task.parameters["documents"][0] if task.operation in ("index", "ocr") else None, "artifacts": [
-                {"id": artifact.id, "name": artifact.name, "size": artifact.size}
+                {"id": artifact.id, "name": artifact_name(task, artifact.name), "size": artifact.size}
                 for artifact in task.artifacts
             ]}
 
@@ -154,30 +166,31 @@ def retry_task(task_id: str, request: Request, key: str = Depends(owner), db: Se
 
 
 def owned_artifact(db, key, artifact_id):
-    artifact = db.scalar(select(Artifact).join(Task).where(
+    result = db.execute(select(Artifact, Task).join(Task).where(
         Artifact.id == artifact_id, Task.workspace_id == key, Task.status == "succeeded"
-    ))
-    if not artifact:
+    )).one_or_none()
+    if result is None:
         raise Problem(404, "not_found", "找不到该产物。")
-    return artifact
+    return result
 
 
 @router.get("/artifacts/{artifact_id}/file")
 def artifact_file(artifact_id: str, request: Request, download: bool = True,
                   key: str = Depends(owner), db: Session = Depends(session)):
-    artifact = owned_artifact(db, key, artifact_id)
-    suffix = artifact.name.rsplit(".", 1)[-1]
+    artifact, job = owned_artifact(db, key, artifact_id)
+    name = artifact_name(job, artifact.name)
+    suffix = name.rsplit(".", 1)[-1]
     media_type = {"png": "image/png", "txt": "text/plain", "md": "text/markdown"}.get(suffix, "application/pdf")
     return FileResponse(request.app.state.service.artifacts / artifact.id, media_type=media_type,
-                        filename=artifact.name, content_disposition_type="attachment" if download else "inline",
+                        filename=name, content_disposition_type="attachment" if download else "inline",
                         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/artifacts/{artifact_id}/document", status_code=201)
 def import_artifact(artifact_id: str, request: Request, key: str = Depends(owner),
                     db: Session = Depends(session)):
-    artifact = owned_artifact(db, key, artifact_id)
-    name = pdf_name(artifact.name)
+    artifact, job = owned_artifact(db, key, artifact_id)
+    name = pdf_name(artifact_name(job, artifact.name))
     if artifact.size > MAX_BYTES:
         raise Problem(413, "file_too_large", "单份 PDF 限制为 40 MB。")
     document_id = uuid5(NAMESPACE_URL, f"doclab:artifact:{artifact.id}").hex

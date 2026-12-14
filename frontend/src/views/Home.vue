@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { ArrowRight, ArrowUpRight, BookOpen, Database, Download, Ellipsis, Languages, MessageSquare, Plus, ScanText, Sparkles, Star, Text } from 'lucide-vue-next'
+import { ArrowRight, ArrowUpRight, BookOpen, Database, Download, Ellipsis, FileText, Languages, MessageSquare, Plus, ScanText, Sparkles, Star, Text } from 'lucide-vue-next'
 import { NModal, useMessage } from 'naive-ui'
 import { api, dateLabel, fileUrl, message } from '../api'
 import type { DocumentRecord, IndexStatus, NoteSummary, WorkspaceSettings } from '../api'
@@ -53,9 +53,8 @@ const recent = computed(() => store.documents.map((doc) => {
   const { opened, page } = readingPosition(doc.id)
   return { ...doc, opened, page: page && page <= doc.pages ? page : null }
 }).sort((a, b) => b.opened - a.opened || Number(Boolean(b.page)) - Number(Boolean(a.page))).slice(0, 4))
-const active = computed(() => store.tasks.some((task) => task.status === 'queued' || task.status === 'running'))
 const taskOrder = { running: 0, queued: 0, failed: 1, succeeded: 1, cancelled: 1 }
-const tasks = computed(() => [...store.tasks].sort((a, b) => taskOrder[a.status] - taskOrder[b.status]).slice(0, 2))
+const tasks = computed(() => [...store.tasks].sort((a, b) => taskOrder[a.status] - taskOrder[b.status]).slice(0, 3))
 const lead = computed(() => recent.value[0])
 const leadIndexTask = computed(() => {
   const id = lead.value?.id
@@ -101,6 +100,20 @@ async function toggleFavorite(doc: DocumentRecord) {
     notify.success(doc.favorite ? '已取消收藏' : '已添加收藏')
   } catch (cause) { notify.error(message(cause)) }
   finally { pendingFavorites.value.delete(doc.id) }
+}
+
+function noteDocument(item: NoteSummary) {
+  return store.documents.find((doc) => doc.id === item.document_id)
+}
+
+function noteTitle(item: NoteSummary) {
+  if (!item.title) return '无标题笔记'
+  if (item.origin !== 'excerpt') return item.title
+  return item.title.match(/^第\s*\d+\s*页摘录/)?.[0] ?? item.title
+}
+
+function noteSource(item: NoteSummary) {
+  return noteDocument(item)?.name ?? (item.document_id ? '来源文档已移除' : '个人笔记')
 }
 
 function dragLeave(event: DragEvent) {
@@ -161,22 +174,30 @@ function dismissMenu(event: KeyboardEvent) {
           <li v-for="(doc, index) in recent" :key="doc.id" class="recent-document" :class="{ 'home-lead': index === 0 }">
             <span class="recent-cover"><DocumentCover :id="doc.id" :page="doc.page ?? 1" /></span>
             <div class="recent-file-details">
-              <RouterLink class="doc-name recent-file-link" :to="{ name: 'reader', params: { id: doc.id } }" :title="doc.name" translate="no">{{ doc.name }}</RouterLink>
+              <RouterLink class="doc-name recent-file-link" :title="doc.name" translate="no"
+                :to="{ name: 'reader', params: { id: doc.id }, query: doc.page ? { page: doc.page } : {} }">
+                {{ doc.name }}
+              </RouterLink>
               <div v-if="doc.page" class="home-reading-progress">
                 <span :id="`recent-page-${doc.id}`">第 {{ doc.page }} / {{ doc.pages }} 页</span>
                 <progress class="reading-progress" :value="doc.page" :max="doc.pages" aria-hidden="true" />
               </div>
               <p v-else class="recent-meta">{{ doc.pages }} 页 · 尚未阅读</p>
-              <RouterLink v-if="doc.page" class="continue-reading" :class="{ 'button primary': index === 0 }"
-                :to="{ name: 'reader', params: { id: doc.id }, query: { page: doc.page } }"
-                :aria-label="`继续阅读 ${doc.name}`" :aria-describedby="`recent-page-${doc.id}`">
-                继续阅读 <ArrowUpRight :size="14" />
+              <RouterLink v-if="index === 0" class="button primary continue-reading"
+                :to="{ name: 'reader', params: { id: doc.id }, query: doc.page ? { page: doc.page } : {} }"
+                :title="doc.name" :aria-label="`${doc.page ? '继续阅读' : '开始阅读'} ${doc.name}`"
+                :aria-describedby="doc.page ? `recent-page-${doc.id}` : undefined">
+                {{ doc.page ? '继续阅读' : '开始阅读' }} <ArrowUpRight :size="14" aria-hidden="true" />
               </RouterLink>
-              <RouterLink v-else-if="index === 0" class="button primary home-start-reading"
-                :to="{ name: 'reader', params: { id: doc.id } }">开始阅读 <ArrowUpRight :size="14" /></RouterLink>
               <DocumentIndexStatus v-if="index === 0" :index="indexes[doc.id] ?? doc.index" />
             </div>
             <div class="recent-document-actions">
+              <RouterLink v-if="index !== 0" class="continue-reading"
+                :to="{ name: 'reader', params: { id: doc.id }, query: doc.page ? { page: doc.page } : {} }"
+                :title="doc.name" :aria-label="`${doc.page ? '继续阅读' : '开始阅读'} ${doc.name}`"
+                :aria-describedby="doc.page ? `recent-page-${doc.id}` : undefined">
+                {{ doc.page ? '继续阅读' : '开始阅读' }} <ArrowUpRight :size="14" aria-hidden="true" />
+              </RouterLink>
               <details class="file-actions" @focusout="closeMenu" @keydown.esc.stop="dismissMenu">
                 <summary class="icon-btn" :title="'操作 ' + doc.name" :aria-label="'操作 ' + doc.name"><Ellipsis :size="18" /></summary>
                 <div class="file-action-list">
@@ -206,9 +227,12 @@ function dismissMenu(event: KeyboardEvent) {
         <ul v-else class="home-note-list">
           <li v-for="item in latestNotes" :key="item.id">
             <RouterLink :to="{ name: 'notes', query: { id: item.id } }" class="home-note-row">
-              <span class="home-note-title" :title="item.title">{{ item.title || '无标题笔记' }}</span>
+              <span class="home-note-topline">
+                <span class="home-note-title" :title="noteTitle(item)">{{ noteTitle(item) }}</span>
+                <time :datetime="item.updated_at">{{ dateLabel(item.updated_at) }}</time>
+              </span>
               <span v-if="item.excerpt" class="home-note-excerpt">{{ item.excerpt }}</span>
-              <time :datetime="item.updated_at">{{ dateLabel(item.updated_at) }}</time>
+              <span class="home-note-source" :title="noteSource(item)"><FileText :size="13" aria-hidden="true" /><span>{{ noteSource(item) }}</span></span>
             </RouterLink>
           </li>
         </ul>
@@ -220,25 +244,30 @@ function dismissMenu(event: KeyboardEvent) {
         <h2 id="workspace-tools-title">快捷操作</h2>
         <RouterLink class="home-section-link" to="/tools">全部工具 <ArrowRight :size="14" /></RouterLink>
       </div>
-      <div class="home-quick-actions" role="group" aria-label="文档研究">
-        <button type="button" :disabled="!recent.length" @click="openDocumentPicker('question')"><Sparkles :size="15" /> {{ questionLabel }}</button>
-        <button type="button" :disabled="!recent.length" @click="openDocumentPicker('index')"><Database :size="15" /> 文档索引</button>
-        <button v-if="settings?.ocr_language" type="button" :disabled="!ocrDocuments.length" @click="openDocumentPicker('ocr')"><ScanText :size="15" /> OCR 识别</button>
-      </div>
       <nav class="home-quick-actions" aria-label="PDF 快捷工具">
+        <button type="button" :disabled="!recent.length" @click="openDocumentPicker('question')"><Sparkles :size="17" /> {{ questionLabel }}</button>
+        <button type="button" :disabled="!recent.length" @click="openDocumentPicker('index')"><Database :size="17" /> 文档索引</button>
+        <button v-if="settings?.ocr_language" type="button" :disabled="!ocrDocuments.length" @click="openDocumentPicker('ocr')"><ScanText :size="17" /> OCR 识别</button>
         <RouterLink v-for="op in pageOperations" :key="op" :to="{ name: 'tools', query: { op } }">
-          <component :is="tools[op].icon" :size="15" /> {{ tools[op].name }}
+          <component :is="tools[op].icon" :size="17" /> {{ tools[op].name }}
         </RouterLink>
       </nav>
     </section>
 
-    <section v-if="tasks.length || store.tasksError" class="workspace-activity" aria-labelledby="recent-activity">
+    <section class="workspace-activity" aria-labelledby="recent-activity">
       <div class="workspace-section-head">
-        <h2 id="recent-activity">{{ active ? '处理队列与活动' : '最近活动' }}</h2>
+        <h2 id="recent-activity">最近活动</h2>
         <RouterLink class="home-section-link" to="/tasks">全部任务 <ArrowRight :size="14" /></RouterLink>
       </div>
-      <p v-if="store.tasksError" class="error" role="alert">{{ store.tasksError }}</p>
-      <div v-if="tasks.length" class="task-rows"><TaskItem v-for="task in tasks" :key="task.id" :task="task" compact /></div>
+      <p v-if="store.tasksError" class="home-section-message" role="alert">
+        {{ store.tasksError }} <button class="text-link" type="button" :disabled="store.tasksLoading" @click="store.refreshTasks().catch(() => {})">重试</button>
+      </p>
+      <p v-else-if="!store.tasksReady && !tasks.length" class="home-section-message" role="status">正在读取活动…</p>
+      <p v-else-if="!tasks.length" class="home-section-message">暂无处理记录。</p>
+      <div v-if="tasks.length" class="home-activity-list">
+        <div class="home-activity-head" aria-hidden="true"><span>操作类型</span><span>文档</span><span>状态</span><span>时间</span><span>下载</span></div>
+        <div class="task-rows"><TaskItem v-for="task in tasks" :key="task.id" :task="task" compact /></div>
+      </div>
     </section>
 
     <NModal v-model:show="chooseDocument" auto-focus>

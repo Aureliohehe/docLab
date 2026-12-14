@@ -18,6 +18,7 @@
 .task-status.queued { background: var(--warning-bg); color: var(--warning); }
 .task-status.running svg { animation: task-spin 1.1s linear infinite; }
 .task-status.failed { background: var(--danger-bg); color: var(--danger); }
+.task-status.cancelled { background: var(--hover); color: var(--muted); }
 @keyframes task-spin { to { transform: rotate(360deg); } }
 .task-progress-control { display: grid; gap: 4px; margin-top: 3px; color: var(--muted); font-size: 11px; line-height: 1.35; }
 .task-progress-control progress { display: block; width: min(100%, 104px); height: 5px; border-radius: 6px; accent-color: var(--accent); }

@@ -147,11 +147,12 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
               <h1 v-if="route.name === 'library'" class="workspace-location">{{ current }}</h1>
               <span v-else class="workspace-location">{{ current }}</span>
               <div class="topbar-utilities">
-                <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K" @click="commandsOpen = true">
+                <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K"
+                  :title="`搜索或执行命令（${searchShortcut}）`" @click="commandsOpen = true">
                   <Search :size="16" aria-hidden="true" /><span>搜索或执行命令</span><kbd aria-hidden="true">{{ searchShortcut }}</kbd>
                 </button>
                 <TaskBell v-if="ready" />
-                <button class="button shell-upload" :disabled="!ready" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
+                <button type="button" class="button shell-upload" :disabled="!ready" title="上传 PDF" @click="uploading = true"><ArrowUpFromLine :size="16" /> 上传 PDF</button>
               </div>
             </div>
           </header>
