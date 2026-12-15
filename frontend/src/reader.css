@@ -62,16 +62,13 @@
 .reader-highlight-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reader-highlight-link small { color: var(--muted); }
 
-.pdf-surface { flex: 1; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--paper-field); padding: var(--space-20); }
-.pdf-sheet { position: relative; margin-inline: auto; background: white; box-shadow: var(--shadow-paper); }
-.pdf-pixels { position: absolute; inset: 0; }
+.pdf-surface { flex: 1; min-width: 0; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-gutter: stable; background: var(--paper-field); padding: var(--space-20); }
+.pdf-pages { display: grid; justify-items: center; min-width: max-content; }
+.pdf-slot { position: relative; background: white; box-shadow: var(--shadow-paper); }
+.pdf-sheet, .pdf-pixels { position: absolute; inset: 0; }
 .pdf-pixels canvas { display: block; width: 100%; height: 100%; }
-.pdf-hidden { display: none; }
-.pdf-page-changing { opacity: .55; }
 .pdf-rendering .textLayer { pointer-events: none; }
-.pdf-render-status { position: sticky; top: var(--space-8); z-index: 1; height: 0; pointer-events: none; }
-.pdf-message { margin: 0; text-align: center; font-size: 13px; }
-.pdf-message[role="status"] { width: fit-content; margin-inline: auto; padding: var(--space-8) var(--space-16); color: var(--muted); border-radius: var(--radius-card); background: var(--panel-raised); box-shadow: var(--shadow-low); }
+.pdf-page-message { position: absolute; inset: 12px 12px auto; margin: 0; text-align: center; pointer-events: none; font-size: 13px; }
 .reader-highlights { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply; }
 .reader-highlights span { position: absolute; background: #ffd34e90; border-radius: 2px; }
 .selection-bar { position: absolute; z-index: 6; display: flex; flex-wrap: wrap; gap: 2px; padding: 4px; max-width: min(326px, calc(100% - 16px)); border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--panel-float); box-shadow: var(--shadow-overlay); transform: translateY(-100%); }

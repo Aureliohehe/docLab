@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, GripHorizontal, Highlighter, Languages, Maximize, MessageCircle, Minus, NotebookPen, PanelLeftClose, PanelLeftOpen, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
 import { useMessage } from 'naive-ui'
-import { AnnotationMode, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs'
-import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import '../reader.css'
 import DocumentAssistant from '../components/DocumentAssistant.vue'
 import PageThumbnail from '../components/PageThumbnail.vue'
+import ReaderPage from '../components/ReaderPage.vue'
 import { api, fileUrl, json, message } from '../api'
 import type { DocumentRecord, NoteRecord } from '../api'
 import { openPdf } from '../pdf'
@@ -24,21 +24,13 @@ const notify = useMessage()
 const id = String(route.params.id)
 const record = ref<DocumentRecord>()
 const pdf = shallowRef<PDFDocumentProxy>()
-const pixelLayer = ref<HTMLDivElement>()
-const textContainer = ref<HTMLDivElement>()
 const scrollArea = ref<HTMLDivElement>()
-const sheet = ref<HTMLDivElement>()
 const page = ref(1)
 const pageInput = ref('1')
 const zoom = ref<number | null>(readerZoom.value === 'fit' ? null : Number(readerZoom.value) / 100)
-const shownZoom = ref(100)
 const width = ref(0)
 const loadingError = ref('')
-const renderError = ref('')
 const loading = ref(true)
-const rendering = ref(true)
-const renderedPage = ref<number>()
-const pageChanging = computed(() => renderedPage.value !== page.value)
 const side = ref(true)
 const assistantOpen = ref(false)
 const assistantVisited = ref(false)
@@ -88,7 +80,7 @@ const marks = ref(loadReaderMarks(id))
 const savedNote = ref<NoteRecord>()
 const savingQuote = ref(false)
 const contextMenu = ref<HTMLElement>()
-const selected = ref<{ text: string; rects: PageRect[]; x: number; y: number; below: boolean }>()
+const selected = ref<{ text: string; page: number; rects: PageRect[]; x: number; y: number; below: boolean }>()
 const selection = ref<{ text: string; page: number; action: 'explain' | 'translate' | 'question' }>()
 let drag: { panel: 'outline' | 'assistant'; start: number; width: number } | undefined
 
@@ -176,15 +168,18 @@ async function toggleFloating() {
 
 function captureSelection() {
   const value = document.getSelection()
-  const layer = textContainer.value
-  if (pageChanging.value || !layout.value || !scrollArea.value || !sheet.value || !layer || !value?.rangeCount || value.isCollapsed ||
-      !layer.contains(value.anchorNode) || !layer.contains(value.focusNode)) {
+  const anchorElement = value?.anchorNode instanceof Element ? value.anchorNode : value?.anchorNode?.parentElement
+  const layer = anchorElement?.closest('.textLayer')
+  const sheet = layer?.closest<HTMLElement>('.pdf-slot')
+  const number = Number(sheet?.dataset.pageNumber)
+  if (!layout.value || !scrollArea.value || !sheet || !layer || !value?.rangeCount || value.isCollapsed ||
+      !scrollArea.value.contains(sheet) || !layer.contains(value.focusNode)) {
     if (!contextMenu.value?.contains(document.activeElement)) selected.value = undefined
     return
   }
   const text = value.toString().trim()
   const range = value.getRangeAt(0)
-  const sheetBounds = sheet.value.getBoundingClientRect()
+  const sheetBounds = sheet.getBoundingClientRect()
   const layoutBounds = layout.value.getBoundingClientRect()
   const viewport = scrollArea.value.getBoundingClientRect()
   const lines = [...range.getClientRects()].filter((rect) => rect.width > 0 && rect.height > 0 &&
@@ -196,7 +191,7 @@ function captureSelection() {
   }
   const below = anchor.top - viewport.top < 68
   selected.value = {
-    text, below,
+    text, below, page: number,
     rects: lines.slice(0, 180).map((rect) => ({
       x: (rect.left - sheetBounds.left) / sheetBounds.width, y: (rect.top - sheetBounds.top) / sheetBounds.height,
       width: rect.width / sheetBounds.width, height: rect.height / sheetBounds.height,
@@ -213,7 +208,7 @@ function clearSelection() {
 
 function prepareSelection(action: 'explain' | 'translate' | 'question') {
   if (!selected.value || selected.value.text.length > 500) return
-  selection.value = { text: selected.value.text.replace(/\s+/g, ' '), page: page.value, action }
+  selection.value = { text: selected.value.text.replace(/\s+/g, ' '), page: selected.value.page, action }
   clearSelection()
   if (!assistantOpen.value) togglePanel('assistant')
 }
@@ -233,16 +228,15 @@ function toggleBookmark(number: number) {
 
 function highlightSelection() {
   if (!selected.value) return
-  const { text, rects } = selected.value
+  const { text, rects, page: number } = selected.value
   if (!rects.length || text.length > 500) return
-  updateMarks({ ...marks.value, highlights: [...marks.value.highlights, { id: crypto.randomUUID(), page: page.value, text, rects }] })
+  updateMarks({ ...marks.value, highlights: [...marks.value.highlights, { id: crypto.randomUUID(), page: number, text, rects }] })
   clearSelection()
 }
 
 async function noteSelection() {
   if (!selected.value || savingQuote.value || selected.value.text.length > 500) return
-  const { text, rects } = selected.value
-  const number = page.value
+  const { text, rects, page: number } = selected.value
   savingQuote.value = true
   clearSelection()
   try {
@@ -253,7 +247,7 @@ async function noteSelection() {
         const x = Math.max(0, Math.min(rect.x, 1))
         const y = Math.max(0, Math.min(rect.y, 1))
         return { x, y, width: Math.min(rect.width, 1 - x), height: Math.min(rect.height, 1 - y) }
-      }), chapter: activeChapter.value?.title.slice(0, 240) },
+      }), chapter: chapterAt(number)?.title.slice(0, 240) },
     }))
   } catch (cause) { notify.error(message(cause)) }
   finally { savingQuote.value = false }
@@ -270,13 +264,14 @@ interface Chapter {
 const chapters = ref<Chapter[]>([])
 const outlineLoading = ref(true)
 const collapsed = ref(new Set<number>())
-const activeChapter = computed(() => {
+function chapterAt(number: number) {
   let best: Chapter | undefined
   for (const entry of chapters.value) {
-    if (entry.page && entry.page <= page.value && (!best?.page || entry.page >= best.page)) best = entry
+    if (entry.page && entry.page <= number && (!best?.page || entry.page >= best.page)) best = entry
   }
   return best
-})
+}
+const activeChapter = computed(() => chapterAt(page.value))
 const visibleChapters = computed(() => chapters.value.filter((entry) => {
   let parent = entry.parent
   while (parent !== undefined) {
@@ -343,17 +338,99 @@ const searchError = ref('')
 const cachedText = new Map<number, string>()
 const pages = computed(() => pdf.value?.numPages || 0)
 let loadTask: PDFDocumentLoadingTask | undefined
-let activeRender: RenderTask | undefined
-let textLayer: TextLayer | undefined
 let resize: ResizeObserver | undefined
 let resizeFrame = 0
-let renderGeneration = 0
-let renderedKey = ''
+let scrollFrame = 0
 let searchGeneration = 0
 let closed = false
+let pendingJump = 0
+let jumpSequence = 0
+const scrollTop = ref(0)
+const surfaceHeight = ref(0)
+const surfacePadding = ref(20)
+const naturalSizes = reactive(new Map<number, { width: number; height: number }>())
+const fallbackSize = shallowRef({ width: 612, height: 792 })
+const pageGap = 20
+const pageSizes = computed(() => {
+  let top = 0
+  return Array.from({ length: pages.value }, (_, index) => {
+    const number = index + 1
+    const natural = naturalSizes.get(number) ?? fallbackSize.value
+    const scale = zoom.value ?? Math.min(1.35, Math.max(.1, (width.value - 2 * surfacePadding.value) / natural.width))
+    const size = { number, top, scale, width: natural.width * scale, height: natural.height * scale }
+    top += size.height + pageGap
+    return size
+  })
+})
+const shownZoom = computed(() => Math.round((pageSizes.value[page.value - 1]?.scale ?? zoom.value ?? 1) * 100))
+const bottomSpace = computed(() => Math.max(0, surfaceHeight.value - (pageSizes.value.at(-1)?.height ?? 0) - 2 * surfacePadding.value))
+const highlights = computed(() => {
+  const byPage = new Map<number, PageRect[]>()
+  for (const mark of marks.value.highlights) {
+    const existing = byPage.get(mark.page) ?? []
+    existing.push(...mark.rects)
+    byPage.set(mark.page, existing)
+  }
+  return byPage
+})
 
-watch([page, zoom, () => zoom.value === null ? width.value : 0], () => { void render() })
-watch(page, (value) => { clearSelection(); pageInput.value = String(value); scrollArea.value?.scrollTo(0, 0) })
+function pageAt(offset: number) {
+  let low = 0
+  let high = pageSizes.value.length - 1
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (pageSizes.value[middle].top <= offset) low = middle
+    else high = middle - 1
+  }
+  return low + 1
+}
+
+const renderWindow = computed(() => {
+  const first = Math.max(1, pageAt(scrollTop.value) - 1)
+  const last = pageAt(scrollTop.value + surfaceHeight.value) + 1
+  return { first, last: Math.min(first + 11, last) }
+})
+
+function measurePage(number: number, width: number, height: number) {
+  if (!naturalSizes.has(number)) naturalSizes.set(number, { width, height })
+}
+
+function setScrollTop(top: number) {
+  const surface = scrollArea.value
+  if (!surface) return
+  surface.scrollTop = top
+  scrollTop.value = surface.scrollTop
+}
+
+function onScroll() {
+  if (scrollFrame) return
+  scrollFrame = requestAnimationFrame(() => {
+    scrollFrame = 0
+    const surface = scrollArea.value
+    if (!surface || pendingJump) return
+    scrollTop.value = surface.scrollTop
+    const number = pageAt(surface.scrollTop + Math.min(64, surface.clientHeight * .12) - surfacePadding.value)
+    if (page.value !== number) {
+      page.value = number
+      rememberReading(id, number)
+    }
+    if (selected.value) captureSelection()
+  })
+}
+
+// Preserve the same page and reading position while zoom or placeholder sizes change.
+watch(pageSizes, (sizes, previous) => {
+  const surface = scrollArea.value
+  const before = previous[page.value - 1]
+  const after = sizes[page.value - 1]
+  if (!surface || pendingJump || !before || !after || before.top === after.top && before.height === after.height) return
+  const sequence = jumpSequence
+  const fraction = Math.max(0, Math.min(1, (surface.scrollTop - before.top) / before.height))
+  void nextTick(() => {
+    if (sequence === jumpSequence) setScrollTop(after.top + fraction * after.height)
+  })
+})
+watch(page, (value) => { pageInput.value = String(value) })
 watch(() => route.query.page, (value) => { if (value && pdf.value) jump(value) })
 const noteSource = ref<NoteRecord['sources'][number]>()
 watch(() => [route.query.note, route.query.source], async ([note, source], _, cleanup) => {
@@ -366,24 +443,37 @@ watch(() => [route.query.note, route.query.source], async ([note, source], _, cl
     if (!controller.signal.aborted) noteSource.value = record.sources.find((entry) => entry.id === source && entry.document_id === id)
   } catch { /* The requested PDF page is still available. */ }
 }, { immediate: true })
-watch([noteSource, page, rendering], async ([source, number, busy]) => {
-  if (!source?.rects.length || source.page !== number || busy) return
-  await nextTick()
-  sheet.value?.querySelector('.note-source-highlight')?.scrollIntoView({ block: 'center', inline: 'nearest' })
+watch([noteSource, pdf], ([source, document]) => {
+  if (document && source?.rects.length) jump(source.page, source.rects[0].y)
 }, { flush: 'post' })
 watch(assistantFocus, (value) => {
   if (value && !assistantOpen.value) togglePanel('assistant')
 }, { immediate: true })
 
-function jump(value: unknown) {
+function jump(value: unknown, fraction?: number) {
   const number = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
   const valid = Number.isInteger(number) && number >= 1 && number <= pages.value
   if (valid) {
+    clearSelection()
     page.value = number
     rememberReading(id, number)
+    const sequence = ++jumpSequence
+    pendingJump = sequence
+    scrollTop.value = pageSizes.value[number - 1].top
+    void nextTick(() => {
+      if (pendingJump !== sequence) return
+      const size = pageSizes.value[number - 1]
+      const center = fraction === undefined ? 0 : Math.max(0, size.height * fraction - surfaceHeight.value / 2)
+      setScrollTop(size.top + center)
+      pendingJump = 0
+    })
   }
   pageInput.value = String(page.value)
   return valid
+}
+
+function submitPage() {
+  if (pageInput.value !== String(page.value)) jump(pageInput.value)
 }
 
 function restorePage() {
@@ -432,74 +522,6 @@ async function resolveChapter(document: PDFDocumentProxy, dest: string | unknown
     const index = typeof reference === 'number' ? reference : await document.getPageIndex(reference)
     return index >= 0 && index < document.numPages ? index + 1 : undefined
   } catch { return undefined }
-}
-
-async function render() {
-  const documentProxy = pdf.value
-  const pixels = pixelLayer.value
-  const layer = textContainer.value
-  const paper = sheet.value
-  if (!documentProxy || !pixels || !layer || !paper) return
-  const generation = ++renderGeneration
-  activeRender?.cancel()
-  rendering.value = true
-  renderError.value = ''
-  try {
-    const target = page.value
-    const pdfPage = await documentProxy.getPage(target)
-    if (generation !== renderGeneration || closed) return
-    const original = pdfPage.getViewport({ scale: 1 })
-    const scale = zoom.value ?? Math.min(1.35, Math.max(0.1, (width.value - 48) / original.width))
-    const viewport = pdfPage.getViewport({ scale })
-    const ratio = Math.min(window.devicePixelRatio || 1, 2, 4096 / viewport.width, 4096 / viewport.height)
-    const key = `${target}:${viewport.width}:${viewport.height}:${ratio}`
-    if (key === renderedKey) {
-      rendering.value = false
-      return
-    }
-
-    // Keep the current page visible until the replacement frame is complete.
-    const frame = document.createElement('canvas')
-    frame.setAttribute('aria-label', `PDF 第 ${target} 页`)
-    frame.width = Math.max(1, Math.floor(viewport.width * ratio))
-    frame.height = Math.max(1, Math.floor(viewport.height * ratio))
-    const job = pdfPage.render({ canvas: frame, viewport, transform: [ratio, 0, 0, ratio, 0, 0], annotationMode: AnnotationMode.DISABLE })
-    activeRender = job
-    await job.promise
-    if (generation !== renderGeneration || closed) return
-
-    const surface = scrollArea.value
-    const previousHeight = paper.offsetHeight
-    const scrollFraction = surface && renderedPage.value === target && previousHeight
-      ? surface.scrollTop / previousHeight : 0
-    const previous = pixels.firstElementChild as HTMLCanvasElement | null
-    pixels.replaceChildren(frame)
-    if (previous) previous.width = 0
-    shownZoom.value = Math.round(scale * 100)
-    paper.style.width = `${viewport.width}px`
-    paper.style.height = `${viewport.height}px`
-    paper.style.setProperty('--total-scale-factor', String(scale * pdfPage.userUnit))
-    paper.style.setProperty('--scale-round-x', '1px')
-    paper.style.setProperty('--scale-round-y', '1px')
-    if (surface && scrollFraction) surface.scrollTop = scrollFraction * viewport.height
-    renderedKey = key
-    renderedPage.value = target
-    rendering.value = false
-    textLayer?.cancel()
-    layer.replaceChildren()
-    const nextLayer = new TextLayer({ textContentSource: pdfPage.streamTextContent(), container: layer, viewport })
-    textLayer = nextLayer
-    try {
-      await nextLayer.render()
-    } catch {
-      if (textLayer === nextLayer) layer.replaceChildren()
-    }
-  } catch {
-    if (generation === renderGeneration && !closed) {
-      renderError.value = '此页无法渲染，请尝试其他页面或下载原件。'
-      rendering.value = false
-    }
-  }
 }
 
 function clearSearch() {
@@ -575,16 +597,26 @@ async function loadDocument() {
     loadTask = openPdf(id)
     const opened = await loadTask.promise
     if (closed) return
-    renderedKey = ''
+    const requested = Number(route.query.page || (resumeReading.value === 'on' ? readingPosition(id).page : 1))
+    const initialNumber = Number.isInteger(requested) && requested >= 1 && requested <= opened.numPages ? requested : 1
+    const initial = await opened.getPage(initialNumber).catch(() => undefined)
+    if (closed) return
+    if (initial) {
+      const natural = initial.getViewport({ scale: 1 })
+      fallbackSize.value = { width: natural.width, height: natural.height }
+      measurePage(initialNumber, natural.width, natural.height)
+    }
     pdf.value = opened
-    restorePage()
     loading.value = false
+    restorePage()
     await nextTick()
     const surface = scrollArea.value
     const workspace = layout.value
     if (closed || !surface || !workspace) return
     const measure = () => {
       width.value = surface.clientWidth
+      surfaceHeight.value = surface.clientHeight
+      surfacePadding.value = parseFloat(getComputedStyle(surface).paddingTop)
       const { clientWidth, clientHeight } = workspace
       if (clientWidth !== layoutSize.value.width || clientHeight !== layoutSize.value.height) {
         layoutSize.value = { width: clientWidth, height: clientHeight }
@@ -597,7 +629,6 @@ async function loadDocument() {
     resize.observe(surface)
     resize.observe(workspace)
     measure()
-    if (zoom.value !== null) void render()
     try {
       const tree = await opened.getOutline()
       type Item = NonNullable<typeof tree>[number]
@@ -642,8 +673,7 @@ onUnmounted(() => {
   document.removeEventListener('selectionchange', captureSelection)
   resize?.disconnect()
   cancelAnimationFrame(resizeFrame)
-  activeRender?.cancel()
-  textLayer?.cancel()
+  cancelAnimationFrame(scrollFrame)
   void loadTask?.destroy().catch(() => {})
 })
 </script>
@@ -661,7 +691,7 @@ onUnmounted(() => {
       <template v-if="!loading && !loadingError">
         <div class="reader-commands reader-paging">
           <button class="icon-btn" aria-label="上一页" title="上一页" :disabled="page <= 1" @click="jump(page - 1)"><ChevronLeft :size="18" /></button>
-          <form class="page-counter" @submit.prevent="jump(pageInput)"><input v-model="pageInput" aria-label="页码" inputmode="numeric" @blur="jump(pageInput)" /><span>/ {{ pages }}</span></form>
+          <form class="page-counter" @submit.prevent="submitPage"><input v-model="pageInput" aria-label="页码" inputmode="numeric" @blur="submitPage" /><span>/ {{ pages }}</span></form>
           <button class="icon-btn" aria-label="下一页" title="下一页" :disabled="page >= pages" @click="jump(page + 1)"><ChevronRight :size="18" /></button>
         </div>
         <div class="reader-commands reader-zoom">
@@ -773,28 +803,16 @@ onUnmounted(() => {
       </aside>
       <div v-if="side" class="panel-divider" role="separator" tabindex="0" aria-label="调整目录宽度" aria-orientation="vertical" :aria-valuenow="outlineWidth"
         @pointerdown="startDrag($event, 'outline')" @pointermove="moveDrag" @lostpointercapture="drag = undefined" @keydown="resizeKey($event, 'outline')"></div>
-      <section ref="scrollArea" class="pdf-surface" aria-label="PDF 页面" tabindex="0" @scroll.passive="selected && captureSelection()" @keydown.esc="selected && clearSelection()">
-        <p v-if="renderError" class="error pdf-message" role="alert">{{ renderError }}</p>
-        <div v-else-if="rendering && pageChanging" class="pdf-render-status">
-          <p class="pdf-message" role="status">正在渲染第 {{ page }} 页…</p>
-        </div>
-        <div ref="sheet" class="pdf-sheet" :inert="pageChanging"
-          :class="{ 'pdf-hidden': Boolean(renderError) || !renderedPage, 'pdf-page-changing': pageChanging, 'pdf-rendering': rendering }">
-          <div ref="pixelLayer" class="pdf-pixels"></div>
-          <div class="reader-highlights" aria-hidden="true">
-            <template v-if="noteSource && noteSource.page === renderedPage">
-              <span v-for="(rect, index) in noteSource.rects" :key="index" class="note-source-highlight"
-                :style="{ left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%' }"></span>
-            </template>
-            <template v-for="mark in marks.highlights" :key="mark.id">
-              <template v-if="mark.page === renderedPage">
-                <span v-for="(rect, index) in mark.rects" :key="index" :style="{
-                  left: rect.x * 100 + '%', top: rect.y * 100 + '%', width: rect.width * 100 + '%', height: rect.height * 100 + '%',
-                }"></span>
-              </template>
-            </template>
+      <section ref="scrollArea" class="pdf-surface" aria-label="PDF 页面" tabindex="0" @scroll.passive="onScroll" @keydown.esc="selected && clearSelection()">
+        <div v-if="pdf" class="pdf-pages" :style="{ gap: pageGap + 'px', paddingBottom: bottomSpace + 'px' }">
+          <div v-for="size in pageSizes" :key="size.number" class="pdf-slot" :data-page-number="size.number"
+            :aria-current="page === size.number ? 'page' : undefined"
+            :style="{ width: size.width + 'px', height: size.height + 'px' }">
+            <ReaderPage v-if="size.number >= renderWindow.first && size.number <= renderWindow.last" :pdf="pdf"
+              :number="size.number" :scale="size.scale" :current="page === size.number"
+              :highlights="highlights.get(size.number) ?? []" :citation="noteSource?.page === size.number ? noteSource.rects : []"
+              @measure="measurePage" />
           </div>
-          <div ref="textContainer" class="textLayer"></div>
         </div>
       </section>
       <div v-if="selected" ref="contextMenu" class="selection-bar" role="group" aria-label="选中文本操作"

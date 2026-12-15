@@ -15,7 +15,7 @@ async function capture(page: Page, name: string) {
 }
 
 async function selectPdfText(page: Page, text: string) {
-  await page.locator('.textLayer').getByText(text, { exact: true }).evaluate((element) => {
+  await page.locator('.pdf-slot[aria-current="page"] .textLayer').getByText(text, { exact: true }).evaluate((element) => {
     const range = document.createRange()
     range.selectNodeContents(element)
     const selection = window.getSelection()!
@@ -174,6 +174,55 @@ test('管理、阅读并提取真实 PDF', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: '确认删除' }).click()
   await expect(page.getByText('还没有文档')).toBeVisible()
   expect(errors).toEqual([])
+})
+
+test('PDF 鼠标滚轮可跨页连续阅读并恢复上次页码', async ({ page }, testInfo) => {
+  const pdf = testInfo.outputPath('continuous-reading.pdf')
+  execFileSync('uv', ['run', 'python', '-c', `
+from reportlab.pdfgen.canvas import Canvas
+import sys
+pdf = Canvas(sys.argv[1])
+for number in range(1, 17):
+    width, height = (780, 490) if number % 2 == 0 else (612, 792)
+    pdf.setPageSize((width, height))
+    pdf.drawString(50, height - 55, f"Continuous reading page {number}")
+    pdf.showPage()
+pdf.save()
+`, pdf], { cwd: fileURLToPath(new URL('../../backend/', import.meta.url)) })
+  await page.setViewportSize({ width: 1280, height: 850 })
+  await page.goto('/')
+  await page.getByRole('button', { name: '上传 PDF', exact: true }).first().click()
+  await page.getByTestId('pdf-upload').setInputFiles(pdf)
+  await page.getByRole('link', { name: 'continuous-reading.pdf', exact: true }).click()
+
+  const surface = page.getByRole('region', { name: 'PDF 页面' })
+  const counter = page.getByLabel('页码', { exact: true })
+  const second = page.locator('.pdf-slot[data-page-number="2"]')
+  await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeAttached()
+  const secondOffset = await second.evaluate((element) =>
+    element.getBoundingClientRect().top - element.closest('.pdf-surface')!.getBoundingClientRect().top)
+  await surface.hover()
+  await page.mouse.wheel(0, Math.floor(secondOffset) + 20)
+  await expect(counter).toHaveValue('2')
+  await expect(second).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeInViewport()
+
+  await page.mouse.wheel(0, -Math.ceil(secondOffset))
+  await expect(counter).toHaveValue('1')
+  await page.mouse.wheel(0, Math.ceil(secondOffset) + 20)
+  await expect(counter).toHaveValue('2')
+  await page.reload()
+  await expect(counter).toHaveValue('2')
+  await expect(page.getByLabel('PDF 第 2 页', { exact: true })).toBeInViewport()
+
+  await counter.fill('16')
+  await counter.press('Enter')
+  await expect(counter).toHaveValue('16')
+  await expect(page.getByLabel('PDF 第 16 页', { exact: true })).toBeInViewport()
+  expect(await page.locator('.pdf-surface canvas').count()).toBeLessThanOrEqual(12)
+  await page.getByRole('button', { name: '上一页', exact: true }).click()
+  await expect(counter).toHaveValue('15')
+  await expect(page.getByLabel('PDF 第 15 页', { exact: true })).toBeInViewport()
 })
 
 test('网格、批量移动、公式预览与模型连接使用真实工作区数据', async ({ page }, testInfo) => {
@@ -1288,11 +1337,11 @@ test('桌面布局对齐，文档与笔记长列表独立滚动', async ({ page 
   await expect(page.getByLabel('PDF 第 1 页', { exact: true })).toBeVisible()
   const surface = page.locator('.pdf-surface')
   await page.getByRole('button', { name: '放大', exact: true }).click()
-  await expect(page.locator('.pdf-sheet')).not.toHaveClass(/pdf-rendering/)
+  await expect(page.locator('.pdf-slot[aria-current="page"] .pdf-sheet')).not.toHaveClass(/pdf-rendering/)
   const top = await surface.evaluate((element) => { element.scrollTop = 180; return element.scrollTop })
   expect(top).toBeGreaterThan(80)
   await page.getByRole('button', { name: '放大', exact: true }).click()
-  await expect(page.locator('.pdf-sheet')).not.toHaveClass(/pdf-rendering/)
+  await expect(page.locator('.pdf-slot[aria-current="page"] .pdf-sheet')).not.toHaveClass(/pdf-rendering/)
   expect(await surface.evaluate((element) => element.scrollTop)).toBeGreaterThan(top)
   await page.getByRole('button', { name: '适应宽度', exact: true }).click()
   await page.getByRole('button', { name: '研究助手', exact: true }).click()
