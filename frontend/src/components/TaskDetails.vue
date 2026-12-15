@@ -126,6 +126,8 @@ async function act(action: 'cancel' | 'retry') {
           class="task-detail-section" aria-label="处理信息">
           <h3>{{ task.status === 'succeeded' ? '处理信息' : '执行参数' }}</h3>
           <dl class="task-detail-values">
+            <div v-if="task.result?.papers != null"><dt>入选论文</dt><dd>{{ task.result.papers }} 篇</dd></div>
+            <div v-if="task.result?.imported != null"><dt>已关联 PDF</dt><dd>{{ task.result.imported }} 篇</dd></div>
             <div v-if="task.operation === 'merge'"><dt>合并文件</dt><dd>{{ sources.length }} 份</dd></div>
             <div v-if="task.result?.processed_pages != null"><dt>处理页数</dt><dd>{{ task.result.processed_pages }} 页</dd></div>
             <div v-if="task.result?.index_chunks != null"><dt>索引片段</dt><dd>{{ task.result.index_chunks }} 个</dd></div>
@@ -154,8 +156,8 @@ async function act(action: 'cancel' | 'retry') {
       <template v-if="task" #footer>
         <div class="task-detail-actions">
           <RouterLink v-if="openAssistant" class="button" :to="openAssistant">打开研究助手 <ArrowUpRight :size="14" /></RouterLink>
-          <RouterLink v-else-if="resultLink" class="button" :to="resultLink">在工具中打开 <ArrowUpRight :size="14" /></RouterLink>
-          <button v-if="task.status === 'queued'" type="button" class="button" :disabled="acting" @click="act('cancel')"><X :size="15" /> 取消任务</button>
+          <RouterLink v-else-if="resultLink" class="button" :to="resultLink">{{ task.operation === 'research' ? '打开调研' : '在工具中打开' }} <ArrowUpRight :size="14" /></RouterLink>
+          <button v-if="task.status === 'queued' || task.operation === 'research' && task.status === 'running'" type="button" class="button" :disabled="acting" @click="act('cancel')"><X :size="15" /> 取消任务</button>
           <button v-if="canRetry" type="button" class="button" :disabled="acting" @click="act('retry')">
             <RotateCw :size="15" /> {{ task.status === 'succeeded' ? task.operation === 'ocr' ? '重新识别' : '重建索引' : '重新执行' }}
           </button>

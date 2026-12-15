@@ -1,0 +1,302 @@
+from dataclasses import asdict
+from threading import Event
+from time import monotonic, sleep
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from doclab.main import create_app
+from doclab.models import Document, DocumentIndex
+from doclab.research import acquisition, workflow
+from doclab.research.assessment import assess, merge, query_plan
+from doclab.research.providers import Arxiv, Crossref, OpenAlex, Page, ProviderError, ScholarlyProvider, Work
+from pdf_fixture import write_pdf
+
+
+class FixtureProvider(ScholarlyProvider):
+    supports_recent = True
+
+    def __init__(self, name, works=(), error=None, wait=None):
+        super().__init__()
+        self.name = name
+        self.works = list(works)
+        self.error = error
+        self.wait = wait
+        self.calls = []
+
+    def search(self, query, size, years, guard, charge, *, page=1, mode="relevance"):
+        guard()
+        charge()
+        self.calls.append((query, mode, page))
+        if self.wait:
+            self.wait.wait(3)
+            guard()
+        if self.error:
+            raise ProviderError(self.error)
+        return Page(self.works)
+
+
+def work(name="Fixture", key="10.1234/kv", title="KV Cache Management with Paging", **kwargs):
+    return Work(name, key, title, "https://doi.org/" + key, doi=key,
+                authors=["Q. Example"], abstract="Paged KV cache management for model serving.", date="2023-09-12", **kwargs)
+
+
+def create(client, **kwargs):
+    payload = {"field": "KV Cache Management", "depth": "quick", "consent": True} | kwargs
+    response = client.post("/api/research", json=payload)
+    assert response.status_code == 202, response.text
+    return response.json()["data"]
+
+
+def finished(client, run):
+    stop = monotonic() + 12
+    while monotonic() < stop:
+        response = client.get(f'/api/research/{run["id"]}')
+        assert response.status_code == 200, response.text
+        result = response.json()["data"]
+        if result["status"] not in {"running", "queued"}:
+            return result
+        sleep(.04)
+    pytest.fail(f"task did not end: {result}")
+
+
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    pdf = tmp_path / "sample.pdf"
+    write_pdf(pdf, "Original generated research test sample")
+    pdf_bytes = pdf.read_bytes()
+    fail = {"current": False}
+
+    def download(url, output, guard, remaining, consume):
+        guard()
+        if fail["current"]:
+            raise acquisition.DownloadError("临时连接失败")
+        assert remaining >= len(pdf_bytes)
+        output.write(pdf_bytes)
+        consume(len(pdf_bytes))
+        return url
+
+    monkeypatch.setattr(workflow, "fetch_pdf", download)
+    app = create_app(tmp_path / "data")
+    with TestClient(app) as client:
+        assert client.post("/api/workspace").status_code == 200
+        example = work(pdfs=[{"url": "https://arxiv.org/pdf/2309.06180v2", "version": "submittedVersion",
+                              "license": "", "source": "Fixture"}], topics=["Memory Management"], citations=70)
+        missing = work(key="10.1234/unavailable", title="A Survey of KV Cache Management",
+                       kind="review", topics=["Memory Management"])
+        wrong = work(key="10.1234/other", title="Citrate Uptake in Bacteria")
+        wrong.abstract = "An empirical measurement of bacterial metabolism and nutrient uptake."
+        provider = FixtureProvider("Fixture", [example, missing, wrong])
+        duplicate = work("FixtureAlt", citations=5)
+        app.state.service.discovery.providers = [FixtureProvider("Limited", error="请求受限（429）"),
+                                                  provider, FixtureProvider("FixtureAlt", [duplicate])]
+        yield client, app, provider, fail
+
+
+def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
+    client, app, provider, _ = local
+    assert client.post("/api/research", json={"field": "KV Cache Management"}).status_code == 422
+    assert client.post("/api/research/plan", json={"field": "KV Cache Management"}).json()["data"]["queries"][0] == "KV Cache Management"
+    assert not provider.calls
+    result = finished(client, create(client, index=True, download_limit=2))
+    assert result["status"] == "succeeded", result
+    assert result["completed"] == 10 and len(result["papers"]) == 2
+    assert result["warnings"]["Limited"] == "请求受限（429）"
+    assert len(set(provider.calls)) > 1
+    assert result["usage"]["requests"] <= result["budgets"]["requests"]
+    paper = next(p for p in result["papers"] if p["document_id"])
+    assert {entry["source"] for entry in paper["work"]["records"]} == {"Fixture", "FixtureAlt"}
+    assert paper["acquisition"]["sha256"]
+    assert result["note_id"] and result["folder_id"]
+    assert "题录与摘要" in client.get(f'/api/notes/{result["note_id"]}').json()["data"]["body"]
+    assert client.get(f'/api/tasks/{result["task_id"]}').json()["data"]["result"]["research_id"] == result["id"]
+    found = client.get("/api/documents", params={"folder": result["folder_id"]}).json()["data"]
+    assert found[0]["id"] == paper["document_id"] and "Memory Management" in found[0]["tags"]
+    stop = monotonic() + 6
+    while monotonic() < stop:
+        index = client.get(f'/api/documents/{paper["document_id"]}/index').json()["data"]
+        if index and index["status"] == "succeeded":
+            break
+        sleep(.05)
+    assert index["status"] == "succeeded" and index["chunk_count"] > 0
+    again = finished(client, create(client, download_limit=2))
+    assert again["status"] == "succeeded", again
+    assert [p["evaluation"] for p in again["papers"]] == [p["evaluation"] for p in result["papers"]]
+    reused = next(p for p in again["papers"] if p["document_id"])
+    assert reused["document_id"] == paper["document_id"] and reused["acquisition"]["status"] == "reused"
+    with app.state.service.sessions() as db:
+        assert len(list(db.scalars(select(Document)))) == 1
+        assert len(list(db.scalars(select(DocumentIndex)))) == 1
+    path = f'/api/research/{result["id"]}/papers/{paper["id"]}'
+    updated = client.patch(path, json={"category": "我的分类", "priority": "按需阅读", "position": 3, "tags": ["自选"]})
+    updated.raise_for_status()
+    edited = next(p for p in updated.json()["data"]["papers"] if p["id"] == paper["id"])
+    assert edited["overrides"]["category"] == "我的分类" and edited["evaluation"] == paper["evaluation"]
+    client.cookies.clear()
+    client.post("/api/workspace").raise_for_status()
+    assert client.get(f'/api/research/{result["id"]}').status_code == 404
+    assert client.patch(path, json={"category": "别的工作区"}).status_code == 404
+    assert client.post(f'/api/tasks/{result["task_id"]}/retry').status_code == 404
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_download_retry_keeps_checkpoint_and_note(local, edited):
+    client, _, provider, fail = local
+    fail["current"] = True
+    run = finished(client, create(client))
+    assert run["status"] == "succeeded", run
+    assert run["can_retry"] and not any(p["document_id"] for p in run["papers"])
+    calls = list(provider.calls)
+    note_url = f'/api/notes/{run["note_id"]}'
+    if edited:
+        client.patch(note_url, json={"title": "领域导读", "body": "用户的阅读记录"}).raise_for_status()
+    fail["current"] = False
+    response = client.post(f'/api/tasks/{run["task_id"]}/retry')
+    assert response.status_code == 202, response.text
+    recovered = finished(client, run)
+    assert recovered["status"] == "succeeded" and recovered["note_id"] == run["note_id"]
+    assert recovered["attempts"] == 2 and provider.calls == calls
+    assert any(p["document_id"] for p in recovered["papers"])
+    body = client.get(note_url).json()["data"]["body"]
+    if edited:
+        assert body == "用户的阅读记录"
+    else:
+        assert "资料库 PDF" in body
+
+
+def test_research_cancel_then_resume(local):
+    client, app, provider, _ = local
+    gate = Event()
+    provider.wait = gate
+    app.state.service.discovery.providers = [provider]
+    run = create(client, download_policy="metadata")
+    stop = monotonic() + 5
+    while not provider.calls and monotonic() < stop:
+        sleep(.04)
+    assert provider.calls
+    assert client.post(f'/api/tasks/{run["task_id"]}/cancel').status_code == 200
+    gate.set()
+    assert finished(client, run)["status"] == "cancelled"
+    assert client.post(f'/api/tasks/{run["task_id"]}/retry').status_code == 202
+    result = finished(client, run)
+    assert result["status"] == "succeeded", result
+    assert result["budgets"]["downloads"] == 0
+    assert not result["can_retry"]
+
+
+def test_conservative_identity_and_rule_signals():
+    primary = work(citations=10, references=["W25"], openalex="W24", topics=["Memory Management"])
+    alternate = work("Alternate", citations=99, references=["10.1234/other"])
+    formal = work("Crossref", "10.1234/formal", "KV Cache Management for Edge Serving")
+    preprint = work("arXiv", "10.1234/formal", "KV Cache Management for Edge Serving", kind="preprint", arxiv="2309.06180v2")
+    newer_preprint = work("arXiv", "10.1234/formal", "KV Cache Management for Edge Serving", kind="preprint", arxiv="2309.06180v3")
+    distinct = work("OpenAlex", "10.1234/other", "KV Cache Management by Compression", openalex="W25")
+    works = merge([asdict(w) | {"discoveries": [w.source]} for w in
+                   [primary, alternate, formal, preprint, newer_preprint, distinct]])
+    assert len(works) == 4
+    merged = next(w for w in works if w["doi"] == primary.doi)
+    assert merged["citation_counts"] == {"Fixture": 10, "Alternate": 99}
+    assert merged["references"] == ["10.1234/other", "W25"]
+    scope = {"field": "KV Cache Management", "focus": "Compression", "goal": "",
+             "paper_limit": 10, "year_from": 2020, "year_to": 2025}
+    ranked = assess(works, scope, query_plan(scope), 2026)
+    assert len(ranked) == 3
+    assert any(item["alternate_records"] for _, item in ranked)
+    assert next(item for w, item in ranked if w["openalex"] == "W25")["inbound"] == 1
+    assert ranked == assess(works, scope, query_plan(scope), 2026)
+
+
+def test_provider_mapping_and_download_policy():
+    primary = OpenAlex.map({"id": "https://openalex.org/W10", "display_name": "Sample", "referenced_works": ["https://openalex.org/W99"],
+                            "best_oa_location": {"is_oa": True, "pdf_url": "https://arxiv.org/pdf/2309.06180"},
+                            "locations": [{"is_oa": False, "pdf_url": "https://jmlr.org/test.pdf"}],
+                            "abstract_inverted_index": {"Test": [1], "A": [0]}})
+    assert primary.openalex == "W10" and primary.references == ["W99"] and primary.abstract == "A Test"
+    assert len(primary.pdfs) == 1
+    assert Crossref.map({"DOI": "10.1234/example", "title": ["Sample"], "link": [{"URL": primary.pdfs[0]["url"]}]}).pdfs == []
+    assert Arxiv.interval >= 3
+    assert acquisition.safe_location("https://arxiv.org/pdf/cs/9901001v2")
+    for url in ("https://127.0.0.1/internal", "http://arxiv.org/pdf/2309.06180", "https://arxiv.org@127.0.0.1/pdf/2309.06180",
+                "https://arxiv.org:444/pdf/2309.06180", "https://arxiv.org/abs/2309.06180",
+                "https://arxiv.org.evil.test/pdf/2309.06180", "https://arxiv.org/pdf/2309.06180?q=tracking"):
+        assert not acquisition.safe_location(url)
+
+
+@pytest.mark.parametrize("address", ["127.0.0.1", "169.254.169.254", "::1", "::ffff:127.0.0.1", "224.1.1.1"])
+def test_dns_requires_all_addresses_public(monkeypatch, address):
+    monkeypatch.setattr(acquisition.socket, "getaddrinfo", lambda *args, **kwargs: [
+        (0, 0, 0, "", ("8.8.8.8", 443)), (0, 0, 0, "", (address, 443)),
+    ])
+    with pytest.raises(acquisition.DownloadError, match="网络安全"):
+        acquisition.public_addresses("arxiv.org", 1)
+
+
+def test_download_revalidates_redirect(monkeypatch):
+    from io import BytesIO
+
+    class Redirect:
+        status = 302
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def getheader(self, name):
+            assert name == "Location"
+            return "https://127.0.0.1/internal"
+
+    class Connection:
+        sock = type("Socket", (), {"settimeout": lambda self, timeout: None})()
+
+        def request(self, method, path, headers):
+            assert method == "GET" and path == "/pdf/2309.06180"
+
+        def getresponse(self):
+            return Redirect()
+
+        def close(self):
+            pass
+
+    targets = []
+
+    def connect(target, guard):
+        targets.append(target.hostname)
+        return Connection()
+
+    monkeypatch.setattr(acquisition, "connect", connect)
+    with pytest.raises(acquisition.DownloadError, match="下载安全策略"):
+        acquisition.fetch_pdf("https://arxiv.org/pdf/2309.06180", BytesIO(), lambda: 10, 5000, lambda _: None)
+    assert targets == ["arxiv.org"]
+
+
+def test_resume_after_server_restart_keeps_completed_queries(tmp_path):
+    from doclab.research.providers import BudgetExhausted
+
+    class InterruptedProvider(FixtureProvider):
+        def search(self, query, size, years, guard, charge, *, page=1, mode="relevance"):
+            if self.calls:
+                raise BudgetExhausted
+            return super().search(query, size, years, guard, charge, page=page, mode=mode)
+
+    sample = work()
+    first = create_app(tmp_path)
+    provider = InterruptedProvider("Fixture", [sample])
+    with TestClient(first) as client:
+        client.post("/api/workspace").raise_for_status()
+        token = client.cookies.get("doclab_workspace")
+        first.state.service.discovery.providers = [provider]
+        run = finished(client, create(client, download_policy="metadata"))
+        assert run["status"] == "failed" and run["completed"] == 2
+        assert run["usage"]["candidates"] == 1
+    second = create_app(tmp_path)
+    replacement = FixtureProvider("Fixture", [sample])
+    with TestClient(second) as client:
+        client.cookies.set("doclab_workspace", token)
+        second.state.service.discovery.providers = [replacement]
+        client.post(f'/api/tasks/{run["task_id"]}/retry').raise_for_status()
+        resumed = finished(client, run)
+        assert resumed["status"] == "succeeded" and len(resumed["papers"]) == 1
+        assert provider.calls[0] not in replacement.calls

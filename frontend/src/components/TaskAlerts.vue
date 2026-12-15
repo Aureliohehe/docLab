@@ -35,8 +35,9 @@ watch(() => store.tasks.slice(), (tasks) => {
 
     const succeeded = task.status === 'succeeded'
     const result = taskResultLink(task, store.documents)
-    const describe = succeeded ? task.artifacts.length ? '已生成 ' + task.artifacts.length + ' 个文件' : '索引结果已更新'
-      : task.error || '请查看任务详情后重试'
+    const completed = task.operation === 'research' ? '已整理 ' + (task.result?.papers ?? 0) + ' 篇论文'
+      : task.artifacts.length ? '已生成 ' + task.artifacts.length + ' 个文件' : '索引结果已更新'
+    const describe = succeeded ? completed : task.error || '请查看任务详情后重试'
     const first = task.artifacts[0]
     const sources = taskSources(task, store.documents)
     const canRetry = !succeeded && sources.length > 0 && sources.every(({ available }) => available)

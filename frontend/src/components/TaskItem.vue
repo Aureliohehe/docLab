@@ -4,7 +4,7 @@ import { ArrowUpRight, Download } from 'lucide-vue-next'
 import { artifactUrl, dateLabel, sizeLabel } from '../api'
 import type { ProcessingTask } from '../api'
 import { useWorkspace } from '../store'
-import { taskDetailLink, taskSources } from '../tasks'
+import { taskDetailLink, taskResultLink, taskSources } from '../tasks'
 import { taskTool } from '../tools'
 import TaskStatus from './TaskStatus.vue'
 import TaskProgress from './TaskProgress.vue'
@@ -17,11 +17,7 @@ const sources = computed(() => originals.value.filter(({ available }) => availab
 const detail = computed(() => taskDetailLink(props.task.id))
 const canRetry = computed(() => originals.value.length > 0 && originals.value.every(({ available }) => available) &&
   (props.task.status === 'failed' || props.task.status === 'cancelled'))
-const resultWorkspace = computed(() => {
-  const { operation, status, id } = props.task
-  if (status !== 'succeeded' || operation === 'ocr' || operation === 'index') return undefined
-  return { name: 'tools', query: { op: operation, task: id, document: sources.value.map((item) => item.id) } }
-})
+const resultWorkspace = computed(() => taskResultLink(props.task, store.documents))
 const recovery = computed(() => {
   const doc = sources.value[0]
   if (!doc) return undefined
@@ -46,7 +42,8 @@ const recoveryLabel = computed(() => props.task.operation === 'ocr' || props.tas
         <RouterLink v-if="source.available" :title="source.document?.name" :to="{ name: 'reader', params: { id: source.id } }">{{ source.document?.name }}</RouterLink>
         <span v-else :title="source.document?.name">{{ source.document ? `${source.document.name}（已删除）` : '原件已删除' }}</span>
       </template>
-      <span v-if="compact && !originals.length">—</span>
+      <span v-if="task.research_field" :title="task.research_field">{{ task.research_field }}</span>
+      <span v-else-if="compact && !originals.length">—</span>
       <RouterLink v-if="compact && originals.length > 1" :to="detail" :aria-label="`另有 ${originals.length - 1} 份原件`">+{{ originals.length - 1 }}</RouterLink>
     </div>
     <div class="task-state">

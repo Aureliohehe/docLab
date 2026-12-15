@@ -6,6 +6,7 @@ import signal
 import shutil
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
@@ -92,11 +93,16 @@ class WorkspaceService:
             except OSError:
                 logger.warning("Could not remove a stale DocLab staging entry", exc_info=True)
 
-    def pdf(self, payload: dict):
-        if not self.slots.acquire(timeout=2):
+    def pdf(self, payload: dict, *, deadline=None):
+        wait = min(2, max(0, deadline - time.monotonic())) if deadline is not None else 2
+        if not self.slots.acquire(timeout=wait):
             raise Problem(503, "busy", "PDF 处理繁忙，请稍后重试。")
         try:
             timeout = 140 if payload["operation"] == "ocr" else 24
+            if deadline is not None:
+                timeout = min(timeout, deadline - time.monotonic())
+                if timeout <= 0:
+                    raise Problem(422, "pdf_timeout", "PDF 校验已达到本次时间预算。")
             with subprocess.Popen(
                 [sys.executable, str(Path(__file__).with_name("pdf_worker.py"))],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -185,6 +191,9 @@ class WorkspaceService:
         return len(chunks)
 
     def task_progress(self, task):
+        if task.operation == "research" and task.status == "running":
+            result = task.result or {}
+            return {"completed": result.get("research_stage", 0), "total": 10}
         if task.status != "running" or task.operation not in ("index", "ocr"):
             return None
         try:

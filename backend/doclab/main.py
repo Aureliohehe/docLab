@@ -19,6 +19,8 @@ from .dependencies import COOKIE, session, workspace_key
 from .model_client import ModelConfig
 from .models import Workspace
 from .pdf_worker import MAX_BYTES
+from .research import api as research
+from .research.workflow import Discovery
 from .service import Problem, WorkspaceService
 from .web import WebApp
 from .workspace_models import open_model_cipher
@@ -93,9 +95,11 @@ def create_app(data_dir: Path | None = None):
                 app.state.model_cipher = open_model_cipher(root)
                 app.state.model_slots = asyncio.Semaphore(2)
                 app.state.service = WorkspaceService(root, sessionmaker(engine, expire_on_commit=False))
+                app.state.service.discovery = Discovery(app.state.service)
                 try:
                     yield
                 finally:
+                    app.state.service.discovery.shutdown()
                     app.state.service.executor.shutdown(wait=True)
             finally:
                 engine.dispose()
@@ -145,6 +149,7 @@ def create_app(data_dir: Path | None = None):
     api.include_router(history.router)
     api.include_router(notes.router)
     api.include_router(settings.router)
+    api.include_router(research.router)
     app.include_router(api)
     if static_dir := os.environ.get("DOCLAB_STATIC_DIR"):
         root = Path(static_dir).resolve()

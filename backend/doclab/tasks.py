@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 from .assistant import queue_document_index
 from .dependencies import owned, owner, session
 from .documents import pdf_name, store_pdf, view as document_view
-from .models import Artifact, Document, DocumentIndex, Task, timestamp
+from .models import Artifact, Document, DocumentIndex, ResearchRun, Task, timestamp
 from .pdf_worker import MAX_BYTES, MAX_PAGES
+from .research.api import cancel_locked, retry_locked
 from .schemas import TaskInput
 from .service import ACTIVE_TASKS, Problem, check_queue, page_groups, task_sources
 
@@ -33,6 +34,7 @@ def view(task: Task, service):
             "created_at": task.created_at, "started_at": task.started_at, "finished_at": task.finished_at,
             "source_ids": task.parameters["documents"], "source_documents": task.parameters.get("source_documents", []),
             "progress": service.task_progress(task), "result": task.result,
+            **({"research_field": task.parameters.get("field")} if task.operation == "research" else {}),
             "document_id": task.parameters["documents"][0] if task.operation in ("index", "ocr") else None, "artifacts": [
                 {"id": artifact.id, "name": artifact_name(task, artifact.name), "size": artifact.size}
                 for artifact in task.artifacts
@@ -127,7 +129,9 @@ def cancel_task(task_id: str, request: Request, key: str = Depends(owner), db: S
     service = request.app.state.service
     with service.write_lock:
         job = owned(db, Task, key, task_id)
-        if job.status == "queued":
+        if job.operation == "research":
+            cancel_locked(db, job)
+        elif job.status == "queued":
             job.status = "cancelled"
             job.finished_at = timestamp()
             db.commit()
@@ -141,6 +145,11 @@ def retry_task(task_id: str, request: Request, key: str = Depends(owner), db: Se
     service = request.app.state.service
     with service.write_lock:
         original = owned(db, Task, key, task_id)
+        if original.operation == "research":
+            run = owned(db, ResearchRun, key, (original.result or {}).get("research_id"))
+            if run.task_id != original.id:
+                return {"data": view(owned(db, Task, key, run.task_id), service)}
+            return {"data": view(retry_locked(service, db, run), service)}
         index_operation = original.operation in ("index", "ocr")
         if original.status not in ("failed", "cancelled") and not (index_operation and original.status == "succeeded"):
             raise Problem(409, "task_not_retryable", "当前任务状态无法重新执行。")

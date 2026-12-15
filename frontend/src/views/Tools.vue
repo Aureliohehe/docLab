@@ -24,7 +24,7 @@ const libraryOpen = ref(false)
 const uploading = ref(false)
 const selected = computed(() => store.documents.find((doc) => doc.id === route.query.document))
 const recentTasks = computed(() => store.tasks.flatMap((task) =>
-  task.operation === 'index' || task.operation === 'ocr' ? [] : [{ task, operation: task.operation }]
+  task.operation === 'index' || task.operation === 'ocr' || task.operation === 'research' ? [] : [{ task, operation: task.operation }]
 ).slice(0, 3))
 
 const toolArt: Partial<Record<Operation, BrandIllustration>> = {

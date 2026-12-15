@@ -29,6 +29,7 @@ function openRow(event: MouseEvent, id: string) {
               <span>{{ taskTool(task.operation).name }}</span></span>
           </th>
           <td class="task-row-source">
+            <span v-if="task.research_field" :title="task.research_field">{{ task.research_field }}</span>
             <template v-for="source in taskSources(task, store.documents).slice(0, 1)" :key="source.id">
               <RouterLink v-if="source.available" :to="{ name: 'reader', params: { id: source.id } }" :title="source.document?.name">{{ source.document?.name }}</RouterLink>
               <span v-else class="muted" :title="source.document?.name">{{ source.document?.name || '原件已删除' }}</span>

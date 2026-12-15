@@ -46,13 +46,15 @@ document_tags = Table(
 
 class Document(Base):
     __tablename__ = "documents"
-    __table_args__ = (Index("ix_documents_workspace_created", "workspace_id", "created_at"),)
+    __table_args__ = (Index("ix_documents_workspace_created", "workspace_id", "created_at"),
+                      Index("ix_documents_workspace_sha256", "workspace_id", "sha256"))
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=identifier)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
     folder_id: Mapped[str | None] = mapped_column(ForeignKey("folders.id", ondelete="SET NULL"))
     name: Mapped[str] = mapped_column(String(180))
     size: Mapped[int] = mapped_column(Integer)
     pages: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str | None] = mapped_column(String(64))
     favorite: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[str] = mapped_column(String(40), default=timestamp)
     tags: Mapped[list[Tag]] = relationship(secondary=document_tags, lazy="selectin", order_by=Tag.name)
@@ -160,3 +162,38 @@ class WorkspaceModel(Base):
     base_url: Mapped[str | None] = mapped_column(String(500))
     model: Mapped[str | None] = mapped_column(String(160))
     encrypted_key: Mapped[str | None] = mapped_column(String)
+
+
+class ResearchRun(Base):
+    __tablename__ = "research_runs"
+    __table_args__ = (Index("ix_research_runs_workspace_created", "workspace_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=identifier)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), unique=True)
+    folder_id: Mapped[str | None] = mapped_column(ForeignKey("folders.id", ondelete="SET NULL"))
+    note_id: Mapped[str | None] = mapped_column(ForeignKey("notes.id", ondelete="SET NULL"))
+    created_at: Mapped[str] = mapped_column(String(40), default=timestamp)
+    scope: Mapped[dict] = mapped_column(JSON)
+    checkpoint: Mapped[dict] = mapped_column(JSON, default=dict)
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class ScholarlyWork(Base):
+    __tablename__ = "scholarly_works"
+    __table_args__ = (UniqueConstraint("workspace_id", "identity"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=identifier)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    identity: Mapped[str] = mapped_column(String(300))
+    metadata_record: Mapped[dict] = mapped_column(JSON)
+    document_id: Mapped[str | None] = mapped_column(ForeignKey("documents.id", ondelete="SET NULL"))
+
+
+class ResearchPaper(Base):
+    __tablename__ = "research_papers"
+    run_id: Mapped[str] = mapped_column(ForeignKey("research_runs.id", ondelete="CASCADE"), primary_key=True)
+    work_id: Mapped[str] = mapped_column(ForeignKey("scholarly_works.id"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    assessment: Mapped[dict] = mapped_column(JSON)
+    acquisition: Mapped[dict] = mapped_column(JSON)
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    snapshot: Mapped[dict] = mapped_column(JSON)

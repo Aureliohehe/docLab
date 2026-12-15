@@ -541,6 +541,7 @@ function insertImage(event: Event) {
           <input ref="titleInput" v-model="draft.title" class="notes-title" maxlength="120" aria-label="笔记标题" :title="draft.title" placeholder="无标题笔记" />
           <div class="notes-properties">
             <span v-if="record?.origin === 'assistant'" class="note-kind">包含 AI 生成内容</span>
+            <span v-else-if="record?.origin === 'research'" class="note-kind">领域导读</span>
             <span v-else-if="record?.origin === 'excerpt'" class="note-kind">文档摘录</span>
             <RouterLink v-if="linkedDocument" class="notes-property-link" :to="{ name: 'reader', params: { id: linkedDocument.id } }">
               <FileText :size="15" /><span>{{ linkedDocument.name }}</span><ArrowUpRight :size="13" />

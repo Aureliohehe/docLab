@@ -17,7 +17,7 @@ const type = ref<ProcessingTask['operation'] | ''>('')
 const filter = ref<TaskStatus | ''>('')
 const page = ref(1)
 const pageSize = 12
-const types = [...operations, 'index', 'ocr'] as const
+const types = [...operations, 'index', 'ocr', 'research'] as const
 const selected = computed(() => typeof route.query.selected === 'string' ? route.query.selected : undefined)
 const filtered = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -25,7 +25,7 @@ const filtered = computed(() => {
     if (type.value && task.operation !== type.value || filter.value && task.status !== filter.value) return false
     if (!query) return true
     return [
-      taskTool(task.operation).name,
+      taskTool(task.operation).name, task.research_field ?? "",
       ...taskSources(task, store.documents).map(({ document }) => document?.name || ''),
       ...task.artifacts.map(({ name }) => name),
     ].some((value) => value.toLowerCase().includes(query))

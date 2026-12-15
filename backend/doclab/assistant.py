@@ -88,6 +88,14 @@ def queue_document_index(request, db, key, doc, operation, *, language=None, ret
             raise Problem(409, "index_in_progress", "这份文档已有索引任务正在处理。")
         return index
     check_queue(db)
+    task = prepare_document_index(db, key, doc, operation, language=language, retry_of=retry_of,
+                                  request=request, index=index)
+    db.commit()
+    service.executor.submit(service.run_task, task.id)
+    return db.get(DocumentIndex, doc.id)
+
+
+def prepare_document_index(db, key, doc, operation, *, language=None, retry_of=None, request=None, index=None):
     parameters = {"documents": [doc.id], "source_documents": task_sources([doc])}
     if retry_of:
         parameters["retry_of"] = retry_of
@@ -106,9 +114,7 @@ def queue_document_index(request, db, key, doc, operation, *, language=None, ret
         db.add(index)
     else:
         index.task = task
-    db.commit()
-    service.executor.submit(service.run_task, task.id)
-    return index
+    return task
 
 
 def select_evidence(doc: Document, payload: SearchInput, db: Session):

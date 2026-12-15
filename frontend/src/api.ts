@@ -22,8 +22,9 @@ export type TaskSource = Pick<DocumentRecord, 'id' | 'name' | 'pages' | 'size'>
 
 export interface ProcessingTask {
   id: string
-  operation: Operation | 'index' | 'ocr'
+  operation: Operation | 'index' | 'ocr' | 'research'
   document_id: string | null
+  research_field?: string
   source_ids?: string[]
   source_documents?: TaskSource[]
   status: TaskStatus
@@ -33,6 +34,11 @@ export interface ProcessingTask {
   finished_at?: string | null
   progress?: { completed: number; total: number } | null
   result?: {
+    research_id?: string
+    research_current?: string
+    research_stage?: number
+    papers?: number
+    imported?: number
     processed_pages?: number
     text_pages?: number
     index_chunks?: number
@@ -212,7 +218,7 @@ export interface NoteSummary {
   updated_at: string
   favorite: boolean
   tags: string[]
-  origin: 'personal' | 'excerpt' | 'assistant'
+  origin: 'personal' | 'excerpt' | 'assistant' | 'research'
   excerpt: string
 }
 

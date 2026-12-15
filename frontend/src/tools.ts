@@ -1,4 +1,4 @@
-import { BookOpenCheck, Combine, FileCode2, FileText, Image, RotateCw, ScanLine, ScanText, Scissors } from 'lucide-vue-next'
+import { BookOpenCheck, Combine, FileCode2, FileText, Image, RotateCw, ScanLine, ScanText, Scissors, Telescope } from 'lucide-vue-next'
 import type { Operation, ProcessingTask } from './api'
 
 export const tools = {
@@ -19,6 +19,7 @@ export const outputFormats: Record<Operation, string> = {
 export const operations = [...pageOperations, ...conversions]
 
 export function taskTool(operation: ProcessingTask['operation']) {
+  if (operation === 'research') return { name: '领域调研', icon: Telescope }
   if (operation === 'index') return { name: '文档索引', icon: BookOpenCheck }
   if (operation === 'ocr') return { name: 'OCR 识别', icon: ScanText }
   return tools[operation]

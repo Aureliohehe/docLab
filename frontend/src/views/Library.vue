@@ -91,6 +91,12 @@ watch(() => route.query.document, (id) => {
   inspectorOpen.value = true
 }, { immediate: true })
 
+watch([() => route.query.folder, () => store.folders], ([id, folders]) => {
+  if (route.name !== 'library' || typeof id !== 'string' || !folders.some((folder) => folder.id === id)) return
+  clearFilters()
+  collection.value = folderPrefix + id
+}, { immediate: true })
+
 function clearFilters() {
   search.value = ''
   tag.value = ''

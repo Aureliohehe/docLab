@@ -9,6 +9,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', name: 'home', component: () => import('./views/Home.vue') },
+    { path: '/research/:id?', name: 'research', component: () => import('./views/Research.vue') },
     { path: '/library', name: 'library', component: () => import('./views/Library.vue') },
     { path: '/tools', name: 'tools', component: () => import('./views/Tools.vue') },
     { path: '/tasks', name: 'tasks', component: () => import('./views/Tasks.vue') },

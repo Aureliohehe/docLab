@@ -4,7 +4,7 @@ export const taskStatusNames: Record<TaskStatus, string> = {
   queued: '排队中', running: '处理中', succeeded: '已完成', failed: '失败', cancelled: '已取消',
 }
 
-export function taskActive(task: ProcessingTask) {
+export function taskActive(task: Pick<ProcessingTask, 'status'>) {
   return task.status === 'queued' || task.status === 'running'
 }
 
@@ -22,6 +22,8 @@ export function taskDetailLink(id: string) {
 }
 
 export function taskResultLink(task: ProcessingTask, documents: DocumentRecord[]) {
+  if (task.operation === 'research') return task.result?.research_id ?
+    { name: 'research', params: { id: task.result.research_id } } : undefined
   if (task.status !== 'succeeded' || task.operation === 'ocr' || task.operation === 'index') return
   return { name: 'tools', query: { op: task.operation, task: task.id,
     document: taskSources(task, documents).filter(({ available }) => available).map(({ id }) => id) } }
@@ -29,6 +31,7 @@ export function taskResultLink(task: ProcessingTask, documents: DocumentRecord[]
 
 export function taskProgressText(task: ProcessingTask) {
   if (task.status === 'queued') return '已加入处理队列'
+  if (task.operation === 'research') return task.result?.research_current ?? '正在调研'
   const progress = task.progress
   if (!progress) return '正在处理'
   if (progress.completed === progress.total) return '页面检查完成，正在写入结果'
