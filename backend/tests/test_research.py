@@ -99,7 +99,7 @@ def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
     assert client.post("/api/research", json={"field": "KV Cache Management"}).status_code == 422
     assert client.post("/api/research/plan", json={"field": "KV Cache Management"}).json()["data"]["queries"][0] == "KV Cache Management"
     assert not provider.calls
-    result = finished(client, create(client, index=True, download_limit=2))
+    result = finished(client, create(client, download_policy="open_access", index=True, download_limit=2))
     assert result["status"] == "succeeded", result
     assert result["completed"] == 10 and len(result["papers"]) == 2
     assert result["warnings"]["Limited"] == "请求受限（429）"
@@ -120,7 +120,7 @@ def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
             break
         sleep(.05)
     assert index["status"] == "succeeded" and index["chunk_count"] > 0
-    again = finished(client, create(client, download_limit=2))
+    again = finished(client, create(client, download_policy="open_access", download_limit=2))
     assert again["status"] == "succeeded", again
     assert [p["evaluation"] for p in again["papers"]] == [p["evaluation"] for p in result["papers"]]
     reused = next(p for p in again["papers"] if p["document_id"])
@@ -144,7 +144,7 @@ def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
 def test_download_retry_keeps_checkpoint_and_note(local, edited):
     client, _, provider, fail = local
     fail["current"] = True
-    run = finished(client, create(client))
+    run = finished(client, create(client, download_policy="open_access"))
     assert run["status"] == "succeeded", run
     assert run["can_retry"] and not any(p["document_id"] for p in run["papers"])
     calls = list(provider.calls)
@@ -300,3 +300,39 @@ def test_resume_after_server_restart_keeps_completed_queries(tmp_path):
         resumed = finished(client, run)
         assert resumed["status"] == "succeeded" and len(resumed["papers"]) == 1
         assert provider.calls[0] not in replacement.calls
+
+
+def test_default_metadata_and_opt_in_single_pdf_download(local):
+    client, _, _, fail = local
+    fail["current"] = True
+    run = finished(client, create(client))
+    assert run["status"] == "succeeded"
+    assert run["scope"]["download_policy"] == "metadata" and run["usage"]["download_attempts"] == 0
+    assert not any(paper["document_id"] for paper in run["papers"])
+    available = next(paper for paper in run["papers"] if paper["can_download"])
+    unavailable = next(paper for paper in run["papers"] if not paper["can_download"])
+    assert available["acquisition"]["status"] == "skipped"
+    assert unavailable["acquisition"]["status"] == "unavailable"
+    path = f'/api/research/{run["id"]}/papers/'
+    action = path + available["id"] + "/acquire"
+    assert client.post(action, json={"consent": False}).status_code == 422
+    assert client.post(path + unavailable["id"] + "/acquire", json={"consent": True}).status_code == 422
+    assert client.post(action, json={"consent": True}).status_code == 502
+    assert client.get("/api/documents").json()["data"] == []
+    fail["current"] = False
+    response = client.post(action, json={"consent": True})
+    assert response.status_code == 200, response.text
+    document_id = response.json()["data"]["document_id"]
+    attachment = client.get(f"/api/documents/{document_id}/file?download=true")
+    assert attachment.status_code == 200 and attachment.content.startswith(b"%PDF-")
+    assert attachment.headers["content-disposition"].startswith("attachment;")
+    repeated = client.post(action, json={"consent": True})
+    assert repeated.json()["data"]["document_id"] == document_id
+    current = client.get(f'/api/research/{run["id"]}').json()["data"]
+    assert current["scope"]["download_policy"] == "metadata" and current["usage"]["download_attempts"] == 0
+    assert "资料库 PDF" in client.get(f'/api/notes/{current["note_id"]}').json()["data"]["body"]
+    assert [paper["document_id"] for paper in current["papers"] if paper["document_id"]] == [document_id]
+    client.cookies.clear()
+    client.post("/api/workspace").raise_for_status()
+    assert client.post(action, json={"consent": True}).status_code == 404
+    assert client.get(f"/api/documents/{document_id}/file?download=true").status_code == 404

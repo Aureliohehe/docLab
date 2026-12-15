@@ -101,6 +101,7 @@ export interface ResearchPaper {
     license?: string
   }
   document_id: string | null
+  can_download: boolean
 }
 
 interface ResearchUsage {

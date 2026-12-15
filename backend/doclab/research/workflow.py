@@ -8,7 +8,7 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from hashlib import sha256
 from tempfile import TemporaryFile
-from threading import Event
+from threading import Event, Lock
 
 from sqlalchemy import select
 
@@ -58,6 +58,34 @@ def paper_order(pair):
 
 def markdown_text(value):
     return re.sub(r"([\\`*_{}\[\]<>#+.!|()~&:-])", r"\\\1", " ".join(value.split()))
+
+
+def open_locations(paper):
+    return [item for item in paper.snapshot["pdfs"] if safe_location(item["url"])]
+
+
+def import_location(service, key, paper, folder_id, location, guard, remaining, consume, deadline):
+    with TemporaryFile(dir=service.staging) as stream:
+        url = fetch_pdf(location["url"], stream, guard, remaining, consume)
+        guard()
+        stream.seek(0)
+        name = pdf_name(clean_name(paper.snapshot["title"], 165) + ".pdf")
+        labels = tuple(dict.fromkeys(label[:32] for label in (paper.assessment | paper.overrides)["tags"]))
+        with service.sessions() as db:
+            document = store_pdf(service, db, key, name, stream, reuse_content=True, folder_id=folder_id,
+                                 deadline=deadline, labels=labels)
+    return document, url
+
+
+def record_import(db, key, work_id, document_id, location, url):
+    live = db.get(Document, document_id)
+    work = db.get(ScholarlyWork, work_id)
+    if not live or not work or live.workspace_id != key or work.workspace_id != key:
+        raise Problem(404, "not_found", "找不到已导入的文档。")
+    work.document_id = live.id
+    return {"status": "imported", "reason": "开放 PDF 已关联到资料库", "url": url,
+            "source": location["source"], "version": location["version"], "license": location["license"],
+            "sha256": live.sha256, "acquired_at": timestamp()}
 
 
 def make_guide(run, checkpoint, rows):
@@ -115,12 +143,29 @@ def make_guide(run, checkpoint, rows):
     return "\n".join(lines)
 
 
+def save_guide(db, run, checkpoint, rows):
+    note = db.get(Note, run.note_id) if run.note_id else None
+    if note is None:
+        content = make_guide(run, checkpoint, rows)[:50_000]
+        note = Note(workspace_id=run.workspace_id, title=f'{run.scope["field"][:107]} · 领域导读',
+                    body=content, tags=["领域调研"], sources=[], origin="research")
+        db.add(note)
+        db.flush()
+        run.note_id = note.id
+        checkpoint["guide_digest"] = sha256(content.encode()).hexdigest()
+    elif note.workspace_id == run.workspace_id and sha256(note.body.encode()).hexdigest() == checkpoint.get("guide_digest"):
+        note.body = make_guide(run, checkpoint, rows)[:50_000]
+        note.updated_at = timestamp()
+        checkpoint["guide_digest"] = sha256(note.body.encode()).hexdigest()
+
+
 class Discovery:
     def __init__(self, service, providers=None):
         self.service = service
         self.providers = providers if providers is not None else [OpenAlex(), Crossref(), Arxiv()]
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="discovery")
         self.stopping = Event()
+        self.download_lock = Lock()
 
     def shutdown(self):
         self.stopping.set()
@@ -395,13 +440,13 @@ class Job:
         with self.service.write_lock, self.service.sessions.begin() as db:
             run = db.get(ResearchRun, self.id)
             for paper, work in paper_rows(db, run):
-                urls = [item for item in paper.snapshot["pdfs"] if safe_location(item["url"])]
+                urls = open_locations(paper)
                 if work.document_id:
                     status, reason = "reused", "已关联工作区中的 PDF"
-                elif self.scope["download_policy"] == "metadata":
-                    status, reason = "skipped", "本次授权仅保存题录"
                 elif not urls:
                     status, reason = "unavailable", "数据源未提供受支持的开放 PDF 位置"
+                elif not self.budget["downloads"]:
+                    status, reason = "skipped", "本次调研仅收集题录，可按需获取开放 PDF"
                 else:
                     status, reason = "pending", "待下载"
                 paper.acquisition = {"status": status, "reason": reason, "locations": urls}
@@ -431,13 +476,8 @@ class Job:
                         self.update_acquisition(paper, "budget", "已用完本次下载字节额度")
                         break
                     try:
-                        with TemporaryFile(dir=self.service.staging) as stream:
-                            url = fetch_pdf(location["url"], stream, self.guard, remaining, self.consume)
-                            stream.seek(0)
-                            with self.service.sessions() as db:
-                                doc = store_pdf(self.service, db, self.owner, pdf_name(clean_name(paper.snapshot["title"], 165) + ".pdf"),
-                                                stream, reuse_content=True, folder_id=folder_id, deadline=self.until,
-                                                labels=tuple(dict.fromkeys(label[:32] for label in paper.assessment["tags"])))
+                        doc, url = import_location(self.service, self.owner, paper, folder_id, location,
+                                                   self.guard, remaining, self.consume, self.until)
                         self.update_acquisition(paper, "imported", "开放 PDF 已关联到资料库", document=doc, url=url,
                                                 location=location)
                         break
@@ -458,14 +498,10 @@ class Job:
             record = db.get(ResearchPaper, (self.id, paper.work_id))
             acquisition = {**record.acquisition, "status": status, "reason": reason}
             if document:
-                live = db.get(Document, document.id)
-                if live and live.workspace_id == self.owner:
-                    work = db.get(ScholarlyWork, paper.work_id)
-                    work.document_id = live.id
-                    acquisition.update(url=url, source=location["source"], version=location["version"],
-                                       license=location["license"], sha256=live.sha256, acquired_at=timestamp())
-                else:
-                    acquisition.update(status="failed", reason="文档已从资料库移除")
+                try:
+                    acquisition.update(record_import(db, self.owner, paper.work_id, document.id, location, url))
+                except Problem as error:
+                    acquisition.update(status="failed", reason=error.message)
             record.acquisition = acquisition
 
     def finish(self):
@@ -493,19 +529,7 @@ class Job:
                     job = prepare_document_index(db, self.owner, doc, "index", index=index)
                     db.flush()
                     index_tasks.append(job.id)
-            note = db.get(Note, run.note_id) if run.note_id else None
-            if note is None:
-                content = make_guide(run, self.state, rows)[:50_000]
-                note = Note(workspace_id=self.owner, title=f'{self.scope["field"][:107]} · 领域导读',
-                            body=content, tags=["领域调研"], sources=[], origin="research")
-                db.add(note)
-                db.flush()
-                run.note_id = note.id
-                self.state["guide_digest"] = sha256(content.encode()).hexdigest()
-            elif note.workspace_id == self.owner and sha256(note.body.encode()).hexdigest() == self.state.get("guide_digest"):
-                note.body = make_guide(run, self.state, rows)[:50_000]
-                note.updated_at = timestamp()
-                self.state["guide_digest"] = sha256(note.body.encode()).hexdigest()
+            save_guide(db, run, self.state, rows)
             self.state["completed"] = len(STAGES)
             self.state["rule"] = RULE_VERSION
             self.state["records"] = {}
@@ -528,5 +552,13 @@ class Job:
         if self.state["completed"] < 8:
             self.organize(plan)
         if self.state["completed"] < 9:
-            self.acquire()
+            if self.budget["downloads"]:
+                if not self.discovery.download_lock.acquire(timeout=self.guard()):
+                    raise BudgetExhausted
+                try:
+                    self.acquire()
+                finally:
+                    self.discovery.download_lock.release()
+            else:
+                self.save(9)
         self.finish()

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, ArrowUpRight, BookOpen, FileText, FolderOpen, Plus, Telescope } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpRight, BookOpen, Download, FileText, FolderOpen, Plus, Telescope } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
-import { api, dateLabel, json, message, sizeLabel } from '../api'
+import { api, dateLabel, fileUrl, json, message, sizeLabel } from '../api'
 import type { ProcessingTask } from '../api'
 import { readingPriorities } from '../research'
 import type { PaperEdits, ResearchBudget, ResearchPaper, ResearchPlan, ResearchRun, ResearchScope, ResearchSummary } from '../research'
@@ -25,7 +25,7 @@ const queryText = ref('')
 const preview = ref<(ResearchPlan & { budgets: ResearchBudget })>()
 const form = reactive<ResearchScope>({
   field: '', goal: '', focus: '', year_from: null, year_to: null, depth: 'standard', paper_limit: 16,
-  request_limit: null, download_policy: 'open_access', download_limit: 5, download_mb: 48, index: false, queries: [],
+  request_limit: null, download_policy: 'metadata', download_limit: 5, download_mb: 48, index: false, queries: [],
 })
 const selected = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
 const active = computed(() => run.value && taskActive(run.value))
@@ -33,6 +33,8 @@ const filters = ref<'all' | 'pdf' | 'missing'>('all')
 const papers = computed(() => run.value?.papers.filter((paper) => filters.value === 'all' ||
   (filters.value === 'pdf' ? Boolean(paper.document_id) : !paper.document_id)) ?? [])
 const editing = ref('')
+const downloading = ref('')
+const downloadFeedback = ref('')
 const edit = reactive({ category: '', priority: readingPriorities[0] as PaperEdits['priority'], position: 1, tags: '' })
 
 function requestScope(): ResearchScope {
@@ -63,6 +65,7 @@ watch([selected, reload], ([id], _, cleanup) => {
   run.value = undefined
   error.value = ''
   editing.value = ''
+  downloadFeedback.value = ''
   filters.value = 'all'
   loading.value = Boolean(id)
   if (!id) return
@@ -133,6 +136,28 @@ function taskAction(action: 'cancel' | 'retry') {
   })
 }
 
+async function downloadPaper(paper: ResearchPaper) {
+  const current = run.value
+  if (!current || downloading.value || acting.value) return
+  downloading.value = paper.id
+  liveError.value = ''
+  downloadFeedback.value = ''
+  try {
+    const { document_id } = await api<{ document_id: string }>(
+      '/research/' + current.id + '/papers/' + paper.id + '/acquire', json('POST', { consent: true }))
+    if (run.value?.id !== current.id) return
+    paper.document_id = document_id
+    paper.acquisition = { ...paper.acquisition, status: 'imported', reason: '开放 PDF 已关联到资料库' }
+    window.location.assign(fileUrl(document_id, true))
+    downloadFeedback.value = '已请求浏览器下载 PDF。'
+    void store.refreshLibrary().catch(() => {})
+  } catch (cause) {
+    if (run.value?.id === current.id) liveError.value = message(cause)
+  } finally {
+    downloading.value = ''
+  }
+}
+
 function beginEdit(paper: ResearchPaper) {
   editing.value = paper.id
   edit.category = paper.overrides.category ?? paper.evaluation.category
@@ -176,6 +201,12 @@ function saveEdit(paper: ResearchPaper, reset = false) {
       <form class="card research-form" @submit.prevent="start">
         <h2><Telescope :size="19" /> 领域调研</h2>
         <label class="field">研究领域<input v-model="form.field" required maxlength="200" placeholder="例如 KV Cache Management" /></label>
+        <fieldset class="research-download-choice">
+          <legend>全文获取</legend>
+          <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="metadata" /> 仅收集论文题录</label>
+          <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="open_access" /> 自动获取开放 PDF 并导入资料库</label>
+          <p class="muted">调研结束后，可以逐篇下载到电脑。首次获取会将 PDF 导入资料库。</p>
+        </fieldset>
         <details class="research-options">
           <summary>范围与资源设置</summary>
           <div class="research-fields">
@@ -186,7 +217,6 @@ function saveEdit(paper: ResearchPaper, reset = false) {
             <label class="field">调研深度<select v-model="form.depth"><option value="quick">快速</option><option value="standard">标准</option><option value="deep">深入</option></select></label>
             <label class="field">集合论文数上限<input v-model="form.paper_limit" required type="number" min="3" max="36" /></label>
             <label class="field">学术 API 请求上限<input v-model="form.request_limit" type="number" min="4" max="36" placeholder="按调研深度设置" /></label>
-            <label class="field">全文获取方式<select v-model="form.download_policy"><option value="open_access">获取开放 PDF</option><option value="metadata">仅保存论文题录</option></select></label>
             <template v-if="form.download_policy === 'open_access'">
               <label class="field">尝试下载的论文数上限<input v-model="form.download_limit" required type="number" min="0" max="12" /></label>
               <label class="field">下载总量上限（MB）<input v-model="form.download_mb" required type="number" min="4" max="128" /></label>
@@ -197,7 +227,7 @@ function saveEdit(paper: ResearchPaper, reset = false) {
           <p v-if="preview" class="muted">概念 {{ preview.concepts.join('、') }}。每次最多 {{ preview.budgets.requests }} 次学术请求、{{ preview.budgets.candidates }} 条候选记录，在 {{ preview.budgets.seconds }} 秒内执行。</p>
         </details>
         <label v-if="form.download_policy === 'open_access'" class="research-check"><input v-model="form.index" type="checkbox" /> 为已关联的 PDF 建立本地文本索引</label>
-        <p class="muted">提交即授权将检索词和年份发送给 OpenAlex、Crossref 和 arXiv。默认最多执行 24 次学术请求、尝试获取 5 篇开放 PDF，下载总量为 48 MB。调研使用本地规则，无外部模型调用。</p>
+        <p class="muted">提交即授权将检索词和年份发送给 OpenAlex、Crossref 和 arXiv。标准调研最多执行 24 次学术请求。<template v-if="form.download_policy === 'open_access'">本次最多尝试获取 {{ form.download_limit }} 篇开放 PDF，累计 {{ form.download_mb }} MB。</template></p>
         <button class="button primary" :disabled="acting || !form.field.trim()"><Telescope :size="16" /> {{ acting ? '正在提交…' : '授权并开始调研' }}</button>
       </form>
 
@@ -258,6 +288,7 @@ function saveEdit(paper: ResearchPaper, reset = false) {
               <RouterLink v-if="run.folder_id" class="button" :to="{ name: 'library', query: { folder: run.folder_id } }"><FolderOpen :size="16" /> 资料库文件夹</RouterLink>
             </div>
           </div>
+          <p v-if="downloadFeedback" role="status">{{ downloadFeedback }}</p>
           <label v-if="run.papers.length" class="research-filter">全文筛选
             <select v-model="filters"><option value="all">全部论文</option><option value="pdf">已关联 PDF</option><option value="missing">未关联 PDF</option></select>
           </label>
@@ -290,7 +321,14 @@ function saveEdit(paper: ResearchPaper, reset = false) {
                   <p class="muted">{{ paper.work.discoveries.join('；') }}</p>
                 </details>
                 <div class="research-actions">
-                  <RouterLink v-if="paper.document_id" class="text-link" :to="{ name: 'reader', params: { id: paper.document_id } }">阅读 PDF <ArrowUpRight :size="14" /></RouterLink>
+                  <template v-if="paper.document_id">
+                    <RouterLink class="text-link" :to="{ name: 'reader', params: { id: paper.document_id } }">阅读 PDF <ArrowUpRight :size="14" /></RouterLink>
+                    <a class="text-link" :href="fileUrl(paper.document_id, true)" download><Download :size="14" /> 下载 PDF</a>
+                  </template>
+                  <button v-else-if="!active && paper.can_download" class="text-link" type="button"
+                    :disabled="Boolean(downloading) || acting" @click="downloadPaper(paper)">
+                    <Download :size="14" /> {{ downloading === paper.id ? '正在获取 PDF…' : '获取并下载 PDF' }}
+                  </button>
                   <button v-if="!active && editing !== paper.id" class="text-link" type="button" @click="beginEdit(paper)">编辑分类与顺序</button>
                 </div>
                 <form v-if="editing === paper.id" class="research-edit" @submit.prevent="saveEdit(paper)">

@@ -23,7 +23,7 @@ const run: ResearchRun = {
     concurrency: 1, attempts: 3 },
   usage, totals: usage, warnings: { OpenAlex: '请求受限（429）' }, normalized: 18, relevant: 6, stage_error: null, can_retry: false,
   papers: [{
-    id: paperId, position: 1, document_id: null, overrides: {},
+    id: paperId, position: 1, document_id: null, can_download: false, overrides: {},
     work: { title: 'Generated Cache Study', date: '2024', doi: '10.1234/test', arxiv: '', kind: 'article',
       url: source, authors: ['Q. Example'], abstract: 'A generated text fixture for the research interface.',
       venue: 'Test Record', discoveries: ['Crossref · KV cache'], citation_counts: {},
@@ -38,7 +38,7 @@ const run: ResearchRun = {
 test('研究页支持授权、检索词预览、证据与集合编辑', async ({ page }) => {
   await page.route('**/api/research', async (route) => {
     if (route.request().method() === 'POST') {
-      expect(route.request().postDataJSON()).toMatchObject({ field: common.field, consent: true,
+      expect(route.request().postDataJSON()).toMatchObject({ field: common.field, consent: true, download_policy: 'metadata',
         queries: ['KV cache', 'KV cache eviction'] })
       await route.fulfill({ status: 202, json: { data: run } })
     } else await route.fulfill({ json: { data: [] } })
@@ -53,6 +53,10 @@ test('研究页支持授权、检索词预览、证据与集合编辑', async ({
   await page.goto('/')
   await page.getByRole('link', { name: '研究', exact: true }).click()
   await page.getByLabel('研究领域').fill(common.field)
+  await expect(page.getByRole('radio', { name: '仅收集论文题录' })).toBeChecked()
+  await page.getByRole('radio', { name: '自动获取开放 PDF 并导入资料库' }).check()
+  await expect(page.getByText('本次最多尝试获取 5 篇开放 PDF', { exact: false })).toBeVisible()
+  await page.getByRole('radio', { name: '仅收集论文题录' }).check()
   await page.getByText('范围与资源设置').click()
   await page.getByRole('button', { name: '生成并预览检索词' }).click()
   await expect(page.getByLabel('自定义检索词')).toHaveValue('KV cache\nKV cache eviction')
@@ -68,4 +72,32 @@ test('研究页支持授权、检索词预览、证据与集合编辑', async ({
   await page.getByLabel('主分类').fill('系统设计')
   await page.getByRole('button', { name: '保存', exact: true }).click()
   await expect(page.getByText('系统设计', { exact: true })).toBeVisible()
+})
+
+test('用户可逐篇获取开放 PDF 并由浏览器保存', async ({ page }) => {
+  const documentId = 'f'.repeat(32)
+  await page.route('**/api/research/' + id, (route) => route.fulfill({ json: { data: {
+    ...run, papers: [{ ...run.papers[0], can_download: true }],
+  } } }))
+  let acquisitions = 0
+  await page.route('**/api/research/' + id + '/papers/' + paperId + '/acquire', async (route) => {
+    acquisitions++
+    expect(route.request().postDataJSON()).toEqual({ consent: true })
+    await route.fulfill({ json: { data: { document_id: documentId } } })
+  })
+  await page.route('**/api/documents/' + documentId + '/file?download=true', (route) => route.fulfill({
+    contentType: 'application/pdf',
+    headers: { 'Content-Disposition': 'attachment; filename="paper.pdf"' },
+    body: '%PDF-1.7',
+  }))
+  await page.goto('/research/' + id)
+  const button = page.getByRole('button', { name: '获取并下载 PDF' })
+  await expect(button).toBeVisible()
+  expect(acquisitions).toBe(0)
+  const downloaded = page.waitForEvent('download')
+  await button.click()
+  expect((await downloaded).suggestedFilename()).toBe('paper.pdf')
+  expect(acquisitions).toBe(1)
+  await expect(page.getByRole('link', { name: '下载 PDF' })).toHaveAttribute(
+    'href', '/api/documents/' + documentId + '/file?download=true')
 })
