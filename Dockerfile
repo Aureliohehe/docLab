@@ -20,6 +20,6 @@ COPY backend/migrations ./migrations
 COPY --from=frontend /src/dist /app/web
 RUN install -d -m 0700 -o 10001 -g 10001 /data
 USER 10001:10001
-ENV DOCLAB_DATA_DIR=/data DOCLAB_STATIC_DIR=/app/web PYTHONDONTWRITEBYTECODE=1
+ENV DOCLAB_DATA_DIR=/data DOCLAB_STATIC_DIR=/app/web DOCLAB_WORKSPACE_MODE=browser PYTHONDONTWRITEBYTECODE=1
 EXPOSE 8000
 CMD ["/app/.venv/bin/uvicorn", "doclab.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

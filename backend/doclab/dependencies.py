@@ -21,6 +21,8 @@ def workspace_key(token: str) -> str:
 
 
 def owner(request: Request) -> str:
+    if (local_id := request.app.state.local_workspace_id) is not None:
+        return local_id
     token = request.cookies.get(COOKIE, "")
     key = workspace_key(token)
     with request.app.state.service.sessions() as db:

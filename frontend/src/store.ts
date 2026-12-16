@@ -18,9 +18,25 @@ export const useWorkspace = defineStore('workspace', () => {
   let taskRequest: Promise<void> | undefined
 
   async function initialize() {
-    draftScope.value = (await api<{ draft_scope: string }>('/workspace', { method: 'POST' })).draft_scope
+    const workspace = await api<{ draft_scope: string, legacy_draft_scope?: string }>('/workspace', { method: 'POST' })
+    draftScope.value = workspace.draft_scope
+    if (workspace.legacy_draft_scope) migrateNoteDrafts(workspace.legacy_draft_scope, workspace.draft_scope)
     void refreshTasks().catch(() => {})
     await refreshLibrary()
+  }
+
+  function migrateNoteDrafts(previousScope: string, currentScope: string) {
+    const previousPrefix = `doclab:note-draft:${previousScope}:`
+    const currentPrefix = `doclab:note-draft:${currentScope}:`
+    try {
+      for (const previousKey of Object.keys(localStorage).filter((key) => key.startsWith(previousPrefix))) {
+        const currentKey = currentPrefix + previousKey.slice(previousPrefix.length)
+        const draft = localStorage.getItem(previousKey)
+        if (draft === null || localStorage.getItem(currentKey) !== null) continue
+        localStorage.setItem(currentKey, draft)
+        localStorage.removeItem(previousKey)
+      }
+    } catch { /* Browser storage may be unavailable or full. */ }
   }
 
   async function refreshDocuments() {

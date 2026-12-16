@@ -7,6 +7,7 @@ from pypdf import PdfWriter
 from sqlalchemy import func, select
 
 from doclab.backup import snapshot
+from doclab.dependencies import workspace_key
 from doclab.main import create_app
 from doclab.models import Task
 from doclab.pdf_worker import MAX_PAGES
@@ -60,6 +61,72 @@ def test_snapshot_and_restore_documents_tasks_and_notes(tmp_path):
         assert client.get(f"/api/artifacts/{artifact['id']}/file").content.startswith(b"%PDF-")
         assert client.get(f"/api/notes/{note['id']}").json()["data"]["body"] == "# Saved"
         assert client.get("/api/tasks").json()["data"][0]["status"] == "succeeded"
+
+
+def test_local_workspace_loads_existing_data_without_a_cookie(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    pdf = tmp_path / "source.pdf"
+    write_pdf(pdf, "Local workspace PDF")
+    with TestClient(create_app(data)) as client:
+        client.post("/api/workspace").raise_for_status()
+        older = upload(client, pdf)
+        older_token = client.cookies.get("doclab_workspace")
+        client.cookies.clear()
+        client.post("/api/workspace").raise_for_status()
+        recent_token = client.cookies.get("doclab_workspace")
+        recent = upload(client, pdf)
+        note = client.post("/api/notes", json={"title": "Saved locally", "body": "Local text"}).json()["data"]
+
+    options = {"client": ("127.0.0.1", 50000)}
+    with TestClient(create_app(data, workspace_mode="local"), base_url="http://127.0.0.1", **options) as client:
+        response = client.post("/api/workspace")
+        assert response.status_code == 200 and "set-cookie" not in response.headers
+        draft_scope = response.json()["data"]["draft_scope"]
+        client.cookies.set("doclab_workspace", recent_token)
+        migrated = client.post("/api/workspace").json()["data"]
+        assert migrated["draft_scope"] == draft_scope
+        assert migrated["legacy_draft_scope"] == workspace_key("doclab-drafts:" + recent_token)[:32]
+        assert client.get(f'/api/documents/{recent["id"]}/file').content == pdf.read_bytes()
+        assert client.get(f'/api/notes/{note["id"]}').json()["data"]["body"] == "Local text"
+        assert client.get(f'/api/documents/{older["id"]}/file').status_code == 404
+        assert client.get("/api/documents", headers={"Host": "outside.example"}).status_code == 403
+        assert client.get("/api/documents", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+        assert client.get("/api/documents", headers={"Origin": "http://localhost:5173"}).status_code == 403
+        remote = TestClient(client.app, base_url="http://127.0.0.1", client=("192.0.2.1", 50000))
+        try:
+            assert remote.get("/api/documents").status_code == 403
+        finally:
+            remote.close()
+
+    # A different browser may still have a cookie from an older installation.
+    with TestClient(create_app(data, workspace_mode="local"), base_url="http://localhost",
+                    cookies={"doclab_workspace": older_token}, **options) as client:
+        response = client.post("/api/workspace").json()["data"]
+        assert response["draft_scope"] == draft_scope and "legacy_draft_scope" not in response
+        assert [doc["id"] for doc in client.get("/api/documents").json()["data"]] == [recent["id"]]
+
+    monkeypatch.setenv("DOCLAB_LOCAL_WORKSPACE_ID", workspace_key(older_token))
+    with TestClient(create_app(data, workspace_mode="local"), base_url="http://localhost", **options) as client:
+        assert [doc["id"] for doc in client.get("/api/documents").json()["data"]] == [older["id"]]
+    monkeypatch.delenv("DOCLAB_LOCAL_WORKSPACE_ID")
+
+    restored = tmp_path / "restored"
+    snapshot(data, restored)
+    with TestClient(create_app(restored, workspace_mode="local"), base_url="http://localhost", **options) as client:
+        assert [doc["id"] for doc in client.get("/api/documents").json()["data"]] == [older["id"]]
+
+
+def test_fresh_local_workspace_can_save_without_a_cookie(tmp_path):
+    data = tmp_path / "data"
+    with TestClient(create_app(data, workspace_mode="local"), base_url="http://[::1]",
+                    client=("::1", 50000)) as client:
+        response = client.post("/api/notes", json={"title": "First note", "body": "Saved"})
+        assert response.status_code == 201
+        assert not client.cookies
+    with TestClient(create_app(data, workspace_mode="local"), base_url="http://127.0.0.1",
+                    client=("127.0.0.1", 50000)) as client:
+        notes = client.get("/api/notes").json()["data"]
+        assert [note["title"] for note in notes] == ["First note"]
 
 
 def test_page_limit_rejects_without_persisting_file(tmp_path):

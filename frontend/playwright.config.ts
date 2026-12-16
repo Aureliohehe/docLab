@@ -39,6 +39,7 @@ export default defineConfig({
       cwd: '../backend',
       env: {
         DOCLAB_DATA_DIR: process.env.DOCLAB_TEST_DATA,
+        DOCLAB_WORKSPACE_MODE: 'browser',
         DOCLAB_STATIC_DIR: production ? resolve('dist') : '',
         DOCLAB_AI_BASE_URL: 'http://127.0.0.1:9005/v1',
         DOCLAB_AI_MODEL: 'doclab-test-model',

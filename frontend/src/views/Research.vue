@@ -234,7 +234,7 @@ function saveEdit(paper: ResearchPaper, reset = false) {
       <section class="research-history" aria-labelledby="research-history">
         <h2 id="research-history">调研记录</h2>
         <p v-if="listLoading" role="status" class="muted">正在读取调研记录…</p>
-        <p v-else-if="!runs.length && !liveError" class="muted">当前工作区暂无调研记录。要查看之前的调研，请用原来的浏览器和访问地址打开 Noema。</p>
+        <p v-else-if="!runs.length && !liveError" class="muted">当前工作区暂无调研记录。</p>
         <RouterLink v-for="item in runs" :key="item.id" class="research-record"
           :to="{ name: 'research', params: { id: item.id } }">
           <BookOpen :size="17" /><strong>{{ item.field }}</strong><span>{{ taskStatusNames[item.status] }} · {{ dateLabel(item.created_at) }}</span><ArrowUpRight :size="15" />

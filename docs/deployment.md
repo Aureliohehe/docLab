@@ -1,6 +1,6 @@
 # Noema 本地部署与备份
 
-本发布配置用于单机课程演示和个人工作区。本机绑定地址为 `127.0.0.1`。已有的 HttpOnly 工作区 Cookie 用于识别同一浏览器中的资料。
+本发布配置用于单机课程演示和个人工作区。原生部署默认从服务端数据目录加载工作区，API 仅接受本机回环访问。容器镜像沿用以 HttpOnly Cookie 识别工作区的浏览器模式，以兼容容器网络转发和已有工作区。
 
 ## Docker Compose
 
@@ -28,6 +28,20 @@ export DOCLAB_STATIC_DIR="$(pwd)/frontend/dist"
 
 部署成功后，`/api/health` 返回 `{"data":{"status":"ok"}}`。直接打开 `/notes` 也应加载应用。可选的 OCR 和 PNG 依赖安装说明见 README。
 
+### 旧工作区
+
+原生部署首次打开已有数据目录时，会选中最近有资料活动的工作区。选中的工作区记录保存在 `doclab.sqlite3`，之后更换浏览器或清除 Cookie 仍会加载该工作区。如果旧数据目录包含多个工作区，可用下列只读命令核对文档和调研数量。
+
+```bash
+sqlite3 -readonly backend/data/doclab.sqlite3 '
+  SELECT w.id,
+         (SELECT count(*) FROM documents d WHERE d.workspace_id = w.id) AS documents,
+         (SELECT count(*) FROM research_runs r WHERE r.workspace_id = w.id) AS research_runs
+  FROM workspaces w ORDER BY documents DESC, research_runs DESC;'
+```
+
+如需把另一个已有工作区设为本机默认值，用 `DOCLAB_LOCAL_WORKSPACE_ID` 指定完整 ID 后重启一次。该选择会保存到数据库。需要沿用原来的浏览器隔离方式时，使用 `DOCLAB_WORKSPACE_MODE=browser` 启动。
+
 ## 备份与验证恢复
 
 工作区的数据包括 SQLite、PDF 原件及任务产物。它们需要处于同一次快照。先正常停止后端并等待当前任务结束。原生部署可使用离线备份命令，目标目录必须是新目录，建议保存于工作区目录之外。
@@ -37,13 +51,13 @@ export DOCLAB_STATIC_DIR="$(pwd)/frontend/dist"
 (cd backend && uv run --no-dev python -m doclab.backup /path/to/doclab-backup /path/to/doclab-restore)
 ```
 
-工具使用 SQLite Backup API 并复制与数据库记录相匹配的文件。如果后端仍持有数据目录锁，命令会拒绝备份。用 `DOCLAB_DATA_DIR=/path/to/doclab-restore` 启动恢复副本，在原浏览器和访问地址核对文档、笔记和下载产物。备份目录包含文档及分析内容，应按资料本身的保密要求存放。备份会保留数据目录中的工作区模型加密密钥文件 `.doclab-model-key`，请仅向可信管理员开放备份。浏览器 Cookie 和部署默认模型的凭据分别保存在浏览器及运行配置中。 [SQLite Backup API](https://www.sqlite.org/backup.html)
+工具使用 SQLite Backup API 并复制与数据库记录相匹配的文件。如果后端仍持有数据目录锁，命令会拒绝备份。用 `DOCLAB_DATA_DIR=/path/to/doclab-restore` 启动恢复副本，核对文档、笔记和下载产物。浏览器模式需要使用原浏览器和访问地址核对。备份目录包含文档及分析内容，应按资料本身的保密要求存放。备份会保留数据目录中的工作区模型加密密钥文件 `.doclab-model-key`，请仅向可信管理员开放备份。浏览器 Cookie 和部署默认模型的凭据分别保存在浏览器及运行配置中。 [SQLite Backup API](https://www.sqlite.org/backup.html)
 
 Compose 部署先运行 `docker compose stop doclab`。创建私有的新备份目录，再用 `docker compose cp doclab:/data/. /path/to/doclab-backup` 复制已停止服务的数据。可按上面的原生步骤在新的数据目录中恢复，先行验证副本。恢复到 Compose 时，可给新实例使用独立的 Compose 项目和端口，将已验证的数据目录绑定到 `/data`，并让容器用户 `10001:10001` 拥有读写权限。确认恢复结果后再切换服务地址。
 
 ## 共享部署的账户与配额设计
 
-单机版的 Cookie 对应匿名工作区。对于校园网或多人部署，可采用下列设计，再对外开放服务。
+浏览器模式的 Cookie 对应匿名工作区。对于校园网或多人部署，可采用下列设计，再对外开放服务。
 
 | 方面 | 共享部署设计 |
 | --- | --- |
