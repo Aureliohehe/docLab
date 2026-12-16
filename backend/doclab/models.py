@@ -171,9 +171,23 @@ class WorkspaceModel(Base):
     encrypted_key: Mapped[str | None] = mapped_column(String)
 
 
+class ResearchProject(Base):
+    __tablename__ = "research_projects"
+    __table_args__ = (Index("ix_research_projects_workspace_updated", "workspace_id", "updated_at"),)
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=identifier)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
+    scope: Mapped[dict] = mapped_column(JSON)
+    folder_id: Mapped[str | None] = mapped_column(ForeignKey("folders.id", ondelete="SET NULL"))
+    guide_id: Mapped[str | None] = mapped_column(ForeignKey("notes.id", ondelete="SET NULL"))
+    created_at: Mapped[str] = mapped_column(String(40), default=timestamp)
+    updated_at: Mapped[str] = mapped_column(String(40), default=timestamp)
+
+
 class ResearchRun(Base):
     __tablename__ = "research_runs"
-    __table_args__ = (Index("ix_research_runs_workspace_created", "workspace_id", "created_at"),)
+    __table_args__ = (Index("ix_research_runs_workspace_created", "workspace_id", "created_at"),
+                      Index("ix_research_runs_project_created", "project_id", "created_at"),
+                      Index("uq_research_runs_workspace_request", "workspace_id", "request_id", unique=True))
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=identifier)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"))
     task_id: Mapped[str] = mapped_column(ForeignKey("tasks.id"), unique=True)
@@ -183,6 +197,9 @@ class ResearchRun(Base):
     scope: Mapped[dict] = mapped_column(JSON)
     checkpoint: Mapped[dict] = mapped_column(JSON, default=dict)
     attempts: Mapped[int] = mapped_column(Integer, default=1)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("research_projects.id", ondelete="SET NULL"))
+    request_id: Mapped[str | None] = mapped_column(String(32))
+    changes: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class ScholarlyWork(Base):
@@ -204,3 +221,26 @@ class ResearchPaper(Base):
     acquisition: Mapped[dict] = mapped_column(JSON)
     overrides: Mapped[dict] = mapped_column(JSON, default=dict)
     snapshot: Mapped[dict] = mapped_column(JSON)
+
+
+class ResearchMembership(Base):
+    __tablename__ = "research_memberships"
+    project_id: Mapped[str] = mapped_column(ForeignKey("research_projects.id", ondelete="CASCADE"), primary_key=True)
+    work_id: Mapped[str] = mapped_column(ForeignKey("scholarly_works.id"), primary_key=True)
+    first_run_id: Mapped[str] = mapped_column(ForeignKey("research_runs.id"))
+    latest_run_id: Mapped[str] = mapped_column(ForeignKey("research_runs.id"))
+    overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    reading_state: Mapped[str] = mapped_column(String(8), default="unread")
+
+
+class ResearchProjectNote(Base):
+    __tablename__ = "research_project_notes"
+    project_id: Mapped[str] = mapped_column(ForeignKey("research_projects.id", ondelete="CASCADE"), primary_key=True)
+    note_id: Mapped[str] = mapped_column(ForeignKey("notes.id", ondelete="CASCADE"), primary_key=True)
+
+
+class ResearchDiscovery(Base):
+    __tablename__ = "research_discoveries"
+    project_id: Mapped[str] = mapped_column(ForeignKey("research_projects.id", ondelete="CASCADE"), primary_key=True)
+    identity: Mapped[str] = mapped_column(String(300), primary_key=True)
+    first_run_id: Mapped[str] = mapped_column(ForeignKey("research_runs.id"))

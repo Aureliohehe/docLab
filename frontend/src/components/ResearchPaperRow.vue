@@ -3,18 +3,18 @@ import { computed, nextTick, ref } from 'vue'
 import { ArrowUpRight, BookOpen, ChevronDown, Download, FileDown, Pencil } from 'lucide-vue-next'
 import { fileUrl } from '../api'
 import type { DocumentRecord } from '../api'
-import { publicationLine, readingPriorities } from '../research'
-import type { PaperDraft, PaperEdits, ResearchPaper } from '../research'
+import { publicationLine, readingPriorities, readingStates } from '../research'
+import type { PaperDraft, PaperEdits, ReadingState, ResearchPaper } from '../research'
 import DocumentIndexStatus from './DocumentIndexStatus.vue'
 
 const props = defineProps<{
-  paper: ResearchPaper, runId: string, order: number, expanded: boolean,
+  paper: ResearchPaper, runId?: string, projectId?: string, order: number, expanded: boolean,
   draft?: PaperDraft, pending: boolean, active: boolean, importing: boolean, downloadBusy: boolean,
   acquisitionError?: string, saveError?: string, documentIndex?: DocumentRecord['index'],
 }>()
 const emit = defineEmits<{
   expand: [value: boolean], edit: [value?: PaperDraft], acquire: [],
-  save: [edits: PaperEdits | null], navigate: [action: 'read' | 'index'],
+  save: [edits: PaperEdits | null], navigate: [action: 'read' | 'index'], reading: [value: ReadingState],
 }>()
 const editButton = ref<HTMLButtonElement>()
 const categoryInput = ref<HTMLInputElement>()
@@ -41,7 +41,8 @@ const textStatus = computed(() => {
   return { label: '无可获取的开放全文', tone: 'neutral' }
 })
 const reader = computed(() => ({
-  name: 'reader', params: { id: props.paper.document_id ?? undefined }, query: { research: props.runId },
+  name: 'reader', params: { id: props.paper.document_id ?? undefined },
+  query: props.projectId ? { researchProject: props.projectId } : { research: props.runId },
 }))
 const indexAction = computed(() => props.documentIndex !== undefined && props.documentIndex?.status !== 'queued'
   && props.documentIndex?.status !== 'running' && props.documentIndex?.status !== 'succeeded')
@@ -124,6 +125,11 @@ async function cancelEdit() {
           data-research-action="index" @click="emit('navigate', 'index')">建立文本索引</RouterLink>
         <DocumentIndexStatus v-else :index="documentIndex" />
       </div>
+      <select v-if="paper.reading_state" class="research-reading-state" :aria-label="'阅读状态 · ' + paper.work.title"
+        :value="paper.reading_state" :disabled="pending"
+        @change="emit('reading', ($event.target as HTMLSelectElement).value as ReadingState)">
+        <option v-for="(label, value) in readingStates" :key="value" :value="value">{{ label }}</option>
+      </select>
     </div>
 
     <p v-if="acquisitionError" class="research-row-detail error" role="alert">{{ acquisitionError }}</p>
@@ -141,6 +147,9 @@ async function cancelEdit() {
         <p class="muted research-caption">评价版本 {{ paper.evaluation.rule }}<template v-if="Object.keys(paper.overrides).length"> · 集合已手动调整</template></p>
         <p v-if="paper.acquisition.reason" class="research-caption muted">{{ paper.acquisition.reason }}</p>
         <p v-if="paper.acquisition.version" class="research-caption muted">全文版本 {{ paper.acquisition.version }}<template v-if="paper.acquisition.license"> · {{ paper.acquisition.license }}</template></p>
+        <p v-if="paper.work.publication" class="research-caption muted">
+          正式版本 · <a class="research-link" :href="paper.work.publication.url" target="_blank" rel="noopener noreferrer">{{ paper.work.publication.doi }}</a>
+        </p>
         <h4 v-if="paper.work.records.length">学术来源</h4>
         <ul v-if="paper.work.records.length" class="research-source-list">
           <li v-for="record in paper.work.records" :key="record.source + record.id">
@@ -148,7 +157,7 @@ async function cancelEdit() {
           </li>
         </ul>
         <details v-if="paper.evaluation.alternate_records?.length" class="research-disclosure">
-          <summary><ChevronDown :size="14" aria-hidden="true" /> 同名相关记录</summary>
+          <summary><ChevronDown :size="14" aria-hidden="true" /> 相关版本与同名记录</summary>
           <ul class="research-source-list">
             <li v-for="record in paper.evaluation.alternate_records" :key="record.source + record.id">
               <a :href="record.url" target="_blank" rel="noopener noreferrer">{{ record.source }} · {{ record.id }} · {{ record.version }}</a>
@@ -163,7 +172,7 @@ async function cancelEdit() {
       <div class="research-form-fields">
         <label class="field research-wide">主分类<input ref="categoryInput" v-model="draft.category" required maxlength="80" /></label>
         <label class="field">阅读优先级<select v-model="draft.priority"><option v-for="priority in readingPriorities" :key="priority">{{ priority }}</option></select></label>
-        <label class="field">同优先级内的顺序<input v-model="draft.position" type="number" required min="1" max="36" /></label>
+        <label class="field">同优先级内的顺序<input v-model="draft.position" type="number" required min="1" :max="projectId ? 1000000 : 36" /></label>
         <label class="field research-wide">标签<input v-model="draft.tagsText" placeholder="用顿号分隔，最多 8 个" /></label>
       </div>
       <p v-if="editError || saveError" class="error" role="alert">{{ editError || saveError }}</p>

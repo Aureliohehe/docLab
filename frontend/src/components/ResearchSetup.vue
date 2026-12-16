@@ -2,14 +2,22 @@
 import { computed, reactive, ref } from 'vue'
 import { ArrowRight, ChevronDown } from 'lucide-vue-next'
 import { api, json, message } from '../api'
-import type { ResearchBudget, ResearchPlan, ResearchRun, ResearchScope } from '../research'
+import { researchStrategies } from '../research'
+import type { ResearchBudget, ResearchPaper, ResearchPlan, ResearchRun, ResearchScope, ResearchStrategy } from '../research'
 
+const props = defineProps<{ project?: { id: string, scope: ResearchScope, papers: ResearchPaper[] } }>()
 const emit = defineEmits<{ created: [run: ResearchRun] }>()
 const form = reactive<ResearchScope>({
   field: '', goal: '', focus: '', year_from: null, year_to: null, depth: 'standard', paper_limit: 16,
   request_limit: null, download_policy: 'metadata', download_limit: 5, download_mb: 48, index: false, queries: [],
+  ...props.project?.scope,
 })
-const queryText = ref('')
+const queryText = ref(form.queries.join('\n'))
+const strategy = ref<ResearchStrategy>('new')
+const seed = ref('')
+const remember = ref(false)
+const choices = Object.entries(researchStrategies) as [ResearchStrategy, string][]
+let lastSubmission: { signature: string, id: string } | undefined
 const generated = ref('')
 const preview = ref<(ResearchPlan & { budgets: ResearchBudget })>()
 const pending = ref<'plan' | 'start'>()
@@ -64,7 +72,15 @@ async function submit(action: 'plan' | 'start') {
       preview.value = result
       if (!queryText.value.trim()) generated.value = queryText.value = preview.value.queries.join('\n')
     } else {
-      const run = await api<ResearchRun>('/research', json('POST', { ...scope, consent: true }))
+      const options = props.project ? { project_id: props.project.id, strategy: strategy.value,
+        seed_id: strategy.value === 'citations' ? seed.value || null : null, remember_scope: remember.value } : {}
+      if (props.project && strategy.value === 'directions' && !scope.focus.trim() && !scope.queries.length) {
+        throw new Error('请在范围设置中填写要扩展的研究重点或自定义检索词。')
+      }
+      const input = { ...scope, ...options, consent: true }
+      const signature = JSON.stringify(input)
+      if (lastSubmission?.signature !== signature) lastSubmission = { signature, id: crypto.randomUUID().replaceAll('-', '') }
+      const run = await api<ResearchRun>('/research', json('POST', { ...input, request_id: lastSubmission.id }))
       emit('created', run)
     }
   } catch (cause) {
@@ -77,10 +93,23 @@ async function submit(action: 'plan' | 'start') {
 
 <template>
   <form class="research-form" aria-labelledby="research-setup" @invalid.capture="revealInvalid" @submit.prevent="submit('start')">
-    <h2 id="research-setup">新建调研</h2>
-    <label class="field research-topic">研究领域
+    <h2 id="research-setup">{{ project ? '继续调研' : '新建研究项目' }}</h2>
+    <label v-if="!project" class="field research-topic">研究领域
       <input v-model="form.field" required maxlength="200" placeholder="例如 KV Cache Management" @input="editedScope" />
     </label>
+    <template v-else>
+      <label class="field">本轮目标
+        <select v-model="strategy" aria-label="本轮目标" @change="strategy === 'directions' && queryText === project.scope.queries.join('\n') && (queryText = '')">
+          <option v-for="[value, label] in choices" :key="value" :value="value" :disabled="value === 'citations' && !project.papers.length">{{ label }}</option>
+        </select>
+      </label>
+      <label v-if="strategy === 'citations'" class="field">核心论文
+        <select v-model="seed" aria-label="核心论文" required>
+          <option value="" disabled>选择论文</option>
+          <option v-for="paper in project.papers" :key="paper.id" :value="paper.id">{{ paper.work.title }}</option>
+        </select>
+      </label>
+    </template>
 
     <fieldset class="research-download-choice" @change="editedScope">
       <legend>全文获取</legend>
@@ -88,7 +117,7 @@ async function submit(action: 'plan' | 'start') {
       <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="open_access" /> 自动获取开放 PDF 并导入资料库</label>
     </fieldset>
 
-    <details class="research-disclosure research-advanced">
+    <details class="research-disclosure research-advanced" :open="project && strategy === 'directions' ? true : undefined">
       <summary><ChevronDown :size="16" aria-hidden="true" /> <span>范围与资源设置</span></summary>
       <div class="research-form-fields" @input="editedScope" @change="editedScope">
         <label class="field research-wide">研究目标<input v-model="form.goal" maxlength="500" placeholder="例如 梳理主要技术路线" /></label>
@@ -121,8 +150,9 @@ async function submit(action: 'plan' | 'start') {
       </div>
     </details>
 
+    <label v-if="project" class="research-check"><input v-model="remember" type="checkbox" /> 保存为项目的默认调研设置</label>
     <p class="research-consent muted" id="research-consent">
-      开始即授权将检索词和年份发送给 OpenAlex、Crossref 和 arXiv。最多 {{ requestBudget }} 次学术请求。<template v-if="automatic">本次最多尝试获取 {{ form.download_limit }} 篇开放 PDF，累计 {{ form.download_mb }} MB。</template>
+      开始即授权将检索词和年份发送给 OpenAlex、Crossref 和 arXiv。<template v-if="project">引文扩展和题录更新也会发送论文标识。</template>最多 {{ requestBudget }} 次学术请求。<template v-if="automatic">本次最多尝试获取 {{ form.download_limit }} 篇开放 PDF，累计 {{ form.download_mb }} MB。</template>
     </p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <div class="research-actions">

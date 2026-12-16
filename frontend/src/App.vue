@@ -32,7 +32,7 @@ const mainContent = ref<HTMLElement>()
 const navigation = browserPreference('doclab-navigation', ['full', 'compact'], 'full')
 const searchShortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
 const isReader = computed(() => route.name === 'reader')
-const currentPage = computed(() => isReader.value ? 'library' : route.name)
+const currentPage = computed(() => isReader.value ? 'library' : route.name === 'research-project' ? 'research' : route.name)
 const recentDocuments = computed(() => {
   if (isReader.value || navigation.value === 'compact') return []
   return store.documents.map((doc) => ({ doc, ...readingPosition(doc.id) }))
@@ -57,8 +57,9 @@ const themeOverrides = computed(() => ({
     cubicBezierEaseOut: 'var(--motion-ease-out)',
   },
 }))
-const current = computed(() => nav.find((item) => item.name === route.name)?.label)
-const returnToResearch = computed(() => route.name === 'library' || route.name === 'notes' ? researchReturn(route.query.research) : undefined)
+const current = computed(() => nav.find((item) => item.name === currentPage.value)?.label)
+const returnToResearch = computed(() => route.name === 'library' || route.name === 'notes'
+  ? researchReturn(route.query.research, route.query.researchProject) : undefined)
 const scrollPositions = new Map<string, number>()
 const scrollKey = computed(() => layout.value === 'workspace' ? undefined : route.path)
 watch(scrollKey, async (key, previous) => {

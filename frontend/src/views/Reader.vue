@@ -73,7 +73,7 @@ let floatDrag: { mode: 'move' | 'resize'; pointerId: number; x: number; y: numbe
 const assistantToggle = ref<HTMLButtonElement>()
 const outlineToggle = ref<HTMLButtonElement>()
 const assistantFocus = computed(() => typeof route.query.assistant === 'string' ? route.query.assistant : '')
-const returnToResearch = computed(() => researchReturn(route.query.research))
+const returnToResearch = computed(() => researchReturn(route.query.research, route.query.researchProject))
 const returnLabel = computed(() => returnToResearch.value ? '返回调研' : '返回资料库')
 const layout = ref<HTMLElement>()
 const outlineWidth = ref(238)

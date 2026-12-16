@@ -51,6 +51,16 @@ export interface ResearchSummary {
   warning_count: number
   folder_id: string | null
   note_id: string | null
+  project_id?: string | null
+  strategy?: ResearchStrategy
+}
+
+export type ResearchStrategy = 'discovery' | 'new' | 'directions' | 'citations' | 'refresh'
+export type ReadingState = 'unread' | 'reading' | 'read'
+export const readingStates = { unread: '未读', reading: '阅读中', read: '已读' } as const
+export const researchStrategies: Record<ResearchStrategy, string> = {
+  discovery: '补充遗漏论文', new: '搜索上次调研之后的论文', directions: '扩展研究方向',
+  citations: '从核心论文扩展引文', refresh: '更新题录、正式版本和开放全文',
 }
 
 export interface PaperEdits {
@@ -78,6 +88,7 @@ export interface ResearchPaper {
     records: { source: string; id: string; url: string; version: string }[]
     discoveries: string[]
     citation_counts: Record<string, number>
+    publication?: { doi: string, url: string, source: string, kind: string }
   }
   evaluation: {
     category: string
@@ -106,6 +117,9 @@ export interface ResearchPaper {
   }
   document_id: string | null
   can_download: boolean
+  run_id?: string
+  reading_state?: ReadingState
+  first_run_id?: string
 }
 
 interface ResearchUsage {
@@ -129,11 +143,45 @@ export interface ResearchRun extends ResearchSummary {
   stage_error: { stage: number; message: string } | null
   can_retry: boolean
   papers: ResearchPaper[]
+  changes?: ResearchChanges | null
 }
 
-export function researchReturn(value: unknown) {
-  return typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
-    ? { name: 'research', params: { id: value } } : undefined
+interface ChangePaper { work_id: string, title: string }
+
+export interface ResearchChanges {
+  new_discoveries?: { identity: string, title: string, url: string }[]
+  new_papers: ChangePaper[]
+  new_important: ChangePaper[]
+  new_full_text: ChangePaper[]
+  metadata: (ChangePaper & { fields: string[] })[]
+  priorities: (ChangePaper & { from: string, to: string })[]
+  directions: string[]
+  versions: (ChangePaper & { doi: string })[]
+  coverage: { queries: string[], year_from: number | null, year_to: number | null, since: string | null,
+    candidates: number, normalized: number | null, relevant: number | null, warnings: Record<string, string>, rule: string }
+}
+
+export interface ResearchProjectSummary {
+  id: string
+  scope: ResearchScope
+  folder_id: string | null
+  guide_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ResearchProject extends ResearchProjectSummary {
+  papers: ResearchPaper[]
+  runs: ResearchSummary[]
+  last_change_run_id: string | null
+  notes: { id: string, title: string }[]
+}
+
+export function researchReturn(run: unknown, project?: unknown) {
+  if (typeof project === 'string' && /^[a-f0-9]{32}$/.test(project)) {
+    return { name: 'research-project', params: { projectId: project } }
+  }
+  return typeof run === 'string' && /^[a-f0-9]{32}$/.test(run) ? { name: 'research', params: { id: run } } : undefined
 }
 
 export function researchStatus(run: Pick<ResearchSummary, 'status' | 'warning_count'>, failedFullText = false) {

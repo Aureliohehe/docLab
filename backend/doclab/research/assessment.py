@@ -4,21 +4,23 @@ import math
 import re
 from collections import Counter
 from datetime import datetime, timezone
+from itertools import combinations
 
 from .providers import normalize
 
-RULE_VERSION = "noema-discovery-4"
+RULE_VERSION = "noema-discovery-5.1"
 STOP = set("a an and are as at by for from how in into is of on or the to using what with research overview survey".split())
 KINDS = ("奠基性论文", "领域核心论文", "重要技术路线论文", "综述论文", "前沿论文", "扩展阅读论文")
 PRIORITIES = ("优先阅读", "随后阅读", "按需阅读")
 # A small collection of transparent terminology expansions, independent of paper identities.
 VOCABULARY = (
     (("kv cache", "key value cache", "键值缓存", "kv 缓存"), "KV cache",
-     ("KV cache quantization", "KV cache eviction", "key value cache compression", "KV cache memory management")),
+     ("KV cache paging", "KV cache eviction", "KV cache quantization", "KV cache compression")),
     (("llm inference", "llm serving", "大模型推理", "大语言模型推理"), "large language model inference",
-     ("LLM serving scheduling", "continuous batching", "prefill decode disaggregation")),
+     ("LLM serving", "LLM inference scheduling", "continuous batching", "prefill decode disaggregation")),
     (("retrieval augmented generation", "rag", "检索增强生成"), "retrieval augmented generation",
-     ("retrieval augmented language model", "dense retrieval generation", "retrieval augmented generation evaluation")),
+     ("retrieval augmented language model", "retrieval augmented", "adaptive retrieval generation",
+      "retrieval augmented generation evaluation")),
     (("gpu architecture", "gpu computer architecture", "图形处理器架构", "gpu 架构"), "GPU architecture",
      ("GPU memory hierarchy", "GPU warp scheduling", "GPU cache architecture")),
     (("operating system scheduling", "os scheduling", "操作系统调度"), "operating system scheduling",
@@ -87,10 +89,22 @@ def identity(work):
     return f'{work["source"]}:{work["source_id"]}'
 
 
-def reading_identity(work):
+def reading_identities(work):
     author = next(iter(work["authors"]), "")
     surname = normalize(author).split()[-1:] if author else []
-    return (normalize(work["title"]), tuple(surname)) if surname else (work["identity"], ())
+    keys = {("identity", work["identity"])}
+    title_text = re.sub(r"\$_\{?(\d+)\}?\$", r"\1", work["title"])
+    title = re.sub(r"\bllms\b", "llm", normalize(title_text))
+    if surname:
+        keys.add(("title", title, surname[0]))
+    if len(title.split()) >= 6:
+        authors = sorted({normalize(name) for name in work["authors"][:3]} - {""})
+        keys.update(("title-authors", title, *pair) for pair in combinations(authors, 2))
+    if work.get("arxiv"):
+        keys.add(("arxiv", re.sub(r"v\d+$", "", work["arxiv"])))
+    if work.get("doi"):
+        keys.add(("doi", work["doi"]))
+    return keys
 
 
 def merge(records):
@@ -136,6 +150,9 @@ def merge(records):
         work["pdfs"] = list({p["url"]: p for r in reversed(entries) for p in r["pdfs"]}.values())[:10]
         for attr in ("openalex", "doi", "arxiv", "access"):
             work[attr] = next((r[attr] for r in entries if r[attr]), "")
+        if key.startswith("arxiv:"):
+            work["doi"] = next((r["doi"] for r in entries if r["doi"]
+                                and not r["doi"].startswith("10.48550/arxiv.")), work["doi"])
         result.append(work)
     return result
 
@@ -147,8 +164,21 @@ def relevance(work, scope, plan):
     if synonym == "KV cache":
         # Count the canonical abbreviation and expanded spelling as the same concept.
         for values in (title, body):
-            if {"key", "value"} <= values:
+            if {"key", "value"} <= values or "kvcache" in values:
                 values.add("kv")
+                values.add("cache")
+        if {"paging", "pagedattention", "paged"} & title and "serving" in title:
+            title.update(("kv", "cache"))
+    elif synonym == "large language model inference":
+        for values in (title, body):
+            if "llm" in values:
+                values.update(("large", "language", "model"))
+            if "serving" in values:
+                values.add("inference")
+    elif synonym == "retrieval augmented generation":
+        for values in (title, body):
+            if "rag" in values:
+                values.update(("retrieval", "augmented", "generation"))
     core = terms(synonym or scope["field"])
     requested = terms(scope["field"])
     goals = terms(scope["focus"] + " " + scope["goal"])
@@ -164,8 +194,31 @@ def relevance(work, scope, plan):
         score = 0
     elif len(core) > 1 and len(core & (title | body)) < min(2, len(core)):
         score *= .45
+    if synonym == "KV cache":
+        # KV also describes ordinary key-value stores. Require a language-model
+        # or attention signal before treating a cache paper as central here.
+        model_signals = {"llm", "llms", "language", "attention", "transformer", "autoregressive", "decoding", "prefill"}
+        vocabulary_used = title | body
+        model_serving = "model" in vocabulary_used and bool({"serving", "inference"} & vocabulary_used)
+        if not model_serving and not model_signals.intersection(vocabulary_used):
+            score *= .35
+    elif synonym == "large language model inference":
+        # Generic LLM papers often mention inference in passing. Require serving evidence
+        # and prefer systems papers whose title names the serving or scheduling problem.
+        serving = {"serving", "batching", "scheduling", "disaggregation", "prefill", "goodput", "throughput"}
+        if not (serving & (title | body)):
+            score *= .35
+        elif serving & title:
+            score = min(1, score + .11)
+    elif synonym == "retrieval augmented generation":
+        if {"retrieval", "augmented"} <= title:
+            score = min(1, score + .09)
+        elif not {"retrieval", "generation"} <= (title | body):
+            score *= .55
     if translated:
         score = max(score, .22)
+    if any(" · identifier · " in action for action in work["discoveries"]):
+        score = max(score, .25)
     return {"relevance": round(score, 4), "goal": round(len(goals & (title | body)) / max(1, len(goals)), 4),
             "matched": evidence, "query_coverage": round(exact, 4), "translated_signal": translated}
 
@@ -209,6 +262,19 @@ def assess(works, scope, plan, evaluation_year=None):
             "缓存分配与复用": {"paging", "pagedattention", "allocation", "sharing", "reuse", "fragmentation"},
             "缓存分层与卸载": {"offload", "offloading", "tiered", "hierarchy", "prefetching"},
         }
+    elif vocabulary(scope["field"])[0] == "large language model inference":
+        methods = {
+            "预填充与解码分离": {"disaggregation", "disaggregated", "goodput"},
+            "批处理与调度": {"batching", "scheduling", "scheduler", "chunked"},
+            "缓存与显存管理": {"kvcache", "paging", "pagedattention", "offloading"},
+        }
+    elif vocabulary(scope["field"])[0] == "retrieval augmented generation":
+        methods = {
+            "检索增强训练": {"pretraining", "pre-training", "pretrained", "parametric"},
+            "自适应检索与校验": {"adaptive", "critique", "reflection", "corrective"},
+            "图结构检索": {"graphrag", "graph", "community"},
+            "评测与质量": {"evaluation", "faithfulness", "benchmark", "metric"},
+        }
     else:
         methods = {}
     focus = [entry.strip() for entry in re.split(r"[,;、；，]", scope["focus"]) if entry.strip()]
@@ -238,14 +304,16 @@ def assess(works, scope, plan, evaluation_year=None):
         retrieval = max((1 / math.sqrt(rank) for rank in ranks.values()), default=0)
         historical_rank = min((rank for query, rank in ranks.items() if " · historical/" in query), default=0)
         historical = bool(historical_rank and date and age >= 3 and metrics["relevance"] >= .38)
+        historical_corroboration = historical and len({query.rsplit(" · ", 1)[-1]
+                                                    for query, position in ranks.items() if position <= 8}) >= 2
         representative = min(1, .32 * bool(topics) + .28 * metrics["query_coverage"] + .22 * retrieval
                              + .18 * (len(work["discoveries"]) > 1))
         score = (.50 * metrics["relevance"] + .11 * metrics["goal"] + .16 * impact + .10 * network
-                 + .08 * representative + .02 * recency + .03 * bool(review))
+                 + .08 * representative + .02 * recency + .03 * bool(review) + .06 * historical_corroboration)
         kind = "扩展阅读论文"
         if review:
             kind = "综述论文"
-        elif metrics["relevance"] >= .5 and age >= 3 and (inbound >= 2 or representative >= .65) and impact >= .7:
+        elif date and metrics["relevance"] >= .5 and age >= 3 and (inbound >= 2 or representative >= .65) and impact >= .7:
             kind = "奠基性论文"
         elif metrics["relevance"] >= .48 and (inbound or impact >= .35 or representative >= .65 or historical_rank in range(1, 6)):
             kind = "领域核心论文"
@@ -254,12 +322,16 @@ def assess(works, scope, plan, evaluation_year=None):
         elif metrics["relevance"] >= .35 and topics:
             kind = "重要技术路线论文"
         evidence = "主题词命中 " + "、".join(metrics["matched"]) if metrics["matched"] else "检索式或数据源主题匹配"
+        if any(" · identifier · " in action for action in work["discoveries"]):
+            evidence += "。按提供的论文标识查询"
         if inbound:
             evidence += f"。候选集中有 {inbound} 篇论文引用该记录"
         if source:
             evidence += f"。{source} 记录 {citation_count} 次引用"
         if historical:
             evidence += f"。早期文献检索的最佳结果位置为第 {historical_rank} 条"
+        if historical_corroboration:
+            evidence += "。在至少两条不同检索式的前八条结果中出现"
         if topics:
             evidence += f"。归入 {category}"
         result.append((work, dict(metrics, rule=RULE_VERSION, evaluation_year=year, category=category,
@@ -270,10 +342,11 @@ def assess(works, scope, plan, evaluation_year=None):
     selected = []
     coverage = Counter()
     selected_titles = set()
+    identities = {work["identity"]: reading_identities(work) for work, _ in result}
     historical_count = 0
     historical_goal = min(7, max(1, scope["paper_limit"] // 3))
     while result and len(selected) < scope["paper_limit"]:
-        unique = [item for item in result if reading_identity(item[0]) not in selected_titles]
+        unique = [item for item in result if identities[item[0]["identity"]].isdisjoint(selected_titles)]
         historical_pool = [item for item in unique if item[1]["historical"]]
         needs_history = historical_count < historical_goal and (
             len(selected) % 3 == 1 or scope["paper_limit"] - len(selected) <= historical_goal - historical_count)
@@ -288,8 +361,6 @@ def assess(works, scope, plan, evaluation_year=None):
                 bonus += .035
             if needs_history and metrics["historical_rank"]:
                 bonus += .22 / math.sqrt(metrics["historical_rank"])
-            if work["pdfs"]:
-                bonus += .012
             return -(metrics["score"] + bonus), work["identity"]
 
         work, metrics = min(pool, key=order)
@@ -299,11 +370,12 @@ def assess(works, scope, plan, evaluation_year=None):
         metrics["priority"] = ("优先阅读" if metrics["kind"] in {"综述论文", "领域核心论文", "奠基性论文"}
                                and metrics["relevance"] >= .43 else "随后阅读"
                                if metrics["relevance"] >= .32 else "按需阅读")
+        chosen = identities[work["identity"]]
         metrics["alternate_records"] = [record for other, _ in result
                                         if other["identity"] != work["identity"] and
-                                        reading_identity(other) == reading_identity(work)
+                                        not identities[other["identity"]].isdisjoint(chosen)
                                         for record in other["records"]][:8]
-        selected_titles.add(reading_identity(work))
+        selected_titles.update(chosen)
         selected.append((work, metrics))
         result.remove((work, metrics))
     ordered = sorted(selected, key=lambda item: PRIORITIES.index(item[1]["priority"]))

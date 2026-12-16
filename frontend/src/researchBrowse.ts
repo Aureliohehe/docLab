@@ -7,7 +7,7 @@ const saved = new Map<string, ReturnType<typeof createBrowseState>>()
 
 function createBrowseState() {
   return reactive({
-    search: '', category: '', priority: '', fullText: 'all' as FullText, view: 'route' as View,
+    search: '', category: '', priority: '', reading: '', fullText: 'all' as FullText, view: 'route' as View,
     expanded: new Set<string>(), scroll: 0, focus: '',
   })
 }

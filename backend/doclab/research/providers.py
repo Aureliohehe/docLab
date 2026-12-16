@@ -307,6 +307,7 @@ class OpenAlex(ScholarlyProvider):
 class Crossref(ScholarlyProvider):
     name = "Crossref"
     supports_recent = True
+    supports_history = True
     base = "https://api.crossref.org"
 
     def __init__(self):
@@ -337,12 +338,16 @@ class Crossref(ScholarlyProvider):
 
     def search(self, query, size, years, guard, charge, *, page=1, mode="relevance"):
         first, last = years
+        if mode == "historical" and not last:
+            last = max(first or 0, datetime.now(timezone.utc).year - 2)
         dates = []
         if first:
             dates.append(f"from-pub-date:{first}-01-01")
         if last:
             dates.append(f"until-pub-date:{last}-12-31")
         params = {"query.bibliographic": query, "rows": size, "offset": (page - 1) * size}
+        if mode == "historical":
+            params["query.title"] = params.pop("query.bibliographic")
         if dates:
             params["filter"] = ",".join(dates)
         if mode == "recent":

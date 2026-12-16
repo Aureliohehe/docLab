@@ -15,11 +15,13 @@ from sqlalchemy import select
 from ..assistant import prepare_document_index
 from ..dependencies import owned
 from ..documents import clean_name, pdf_name, store_pdf
-from ..models import Document, DocumentIndex, Folder, Note, ResearchPaper, ResearchRun, ScholarlyWork, Task, timestamp
+from ..models import (Document, DocumentIndex, Folder, Note, ResearchMembership, ResearchPaper,
+                      ResearchProject, ResearchRun, ScholarlyWork, Task, timestamp)
 from ..service import ACTIVE_TASKS, Problem, check_queue
 from .acquisition import DownloadError, MAX_FILE, MIB, fetch_pdf, safe_location
 from .assessment import PRIORITIES, RULE_VERSION, assess, is_review, merge, relevance, year_of
-from .providers import Arxiv, BudgetExhausted, Crossref, OpenAlex, ProviderError
+from .providers import Arxiv, BudgetExhausted, Crossref, OpenAlex, ProviderError, arxiv_id, doi_id
+from .projects import add_full_text, finish_project, memberships
 
 logger = logging.getLogger(__name__)
 STAGES = ("确定范围", "生成检索计划", "发现论文", "规范化与去重", "筛选相关论文",
@@ -83,6 +85,7 @@ def import_location(service, key, paper, location, guard, remaining, consume, de
                 "url": url, "source": location["source"], "version": location["version"],
                 "license": location["license"], "sha256": document.sha256, "acquired_at": timestamp(),
             }
+            add_full_text(run, work, record)
             if run.note_id and run.checkpoint["completed"] == len(STAGES):
                 checkpoint = dict(run.checkpoint)
                 save_guide(db, run, checkpoint, paper_rows(db, run))
@@ -226,6 +229,7 @@ class Job:
         self.discovery = discovery
         self.service = discovery.service
         self.id, self.owner, self.task_id = run.id, run.workspace_id, task_id
+        self.project_id = run.project_id
         self.scope = run.scope
         self.budget = limits(self.scope)
         self.until = time.monotonic() + self.budget["seconds"]
@@ -281,6 +285,9 @@ class Job:
             self.save()
             return
         for rank, work in enumerate(works, 1):
+            since = self.state.get("since")
+            if since and len(work.date) >= 10 and work.date[:10] < since[:10]:
+                continue
             key = f"{name}:{work.source_id}"
             entry = asdict(work)
             previous = self.records.get(key)
@@ -295,24 +302,42 @@ class Job:
         self.save()
 
     def discover(self, plan):
-        queries = plan["queries"]
+        queries = self.lookup_queries(plan["queries"])
         years = self.scope["year_from"], self.scope["year_to"]
         size = {"quick": 12, "standard": 18, "deep": 24}[self.scope["depth"]]
         disabled = set()
+        strategy = self.state.get("strategy")
+        if strategy in {"citations", "refresh"}:
+            self.discover_from_project(strategy)
         # Rotate providers for each search so first-page discovery still works if a source fails.
-        representative_query = plan.get("representative", queries[0])
+        if not queries:
+            if not self.records and self.state["warnings"]:
+                raise Problem(503, "discovery_unavailable", "暂时无法核对论文标识，可从检查点继续。")
+            self.save(3)
+            return
+        representative_query = plan.get("representative")
+        if representative_query not in queries:
+            representative_query = queries[0]
         searches = [(queries[0], "relevance", 1), (representative_query, "representative", 1)]
+        historical = [query for query in plan.get("historical", [representative_query]) if query in queries]
         if self.scope["depth"] != "quick":
-            searches += [(query, "historical", 1) for query in plan.get("historical", [representative_query])]
-        searches.append((queries[0], "recent", 1))
+            searches += [(query, "historical", 1) for query in historical[:2]]
+        searches.append((representative_query, "recent", 1))
         searches += [(query, "relevance", 1) for query in queries[1:]]
+        if self.scope["depth"] != "quick":
+            searches += [(query, "historical", 1) for query in historical[2:]]
+        if strategy == "new":
+            searches = [(query, "recent", 1) for query in queries] + [
+                (query, "relevance", 1) for query in queries]
+        elif strategy == "directions":
+            searches = [(query, "relevance", 1) for query in queries[1:3]] + searches
         if self.scope["depth"] == "deep":
             searches.append((queries[0], "relevance", 2))
         for index, (query, mode, page) in enumerate(searches):
             if len(self.records) >= self.budget["candidates"]:
                 break
             # Hold space for bounded graph expansion.
-            reserve = min(11, max(0, self.budget["requests"] - 12)) if self.budget["graph_depth"] else 0
+            reserve = min(6, max(0, self.budget["requests"] - 12)) if self.budget["graph_depth"] else 0
             if index > 0 and self.state["usage"]["requests"] >= self.budget["requests"] - reserve:
                 break
             for provider in self.discovery.providers:
@@ -335,6 +360,72 @@ class Job:
             raise Problem(503, "discovery_unavailable", "数据源暂未返回可用记录，可从检查点继续。")
         self.save(3)
 
+    def lookup_queries(self, queries):
+        providers = {provider.name: provider for provider in self.discovery.providers}
+        textual = []
+        for query in queries:
+            doi = doi_id(query)
+            preprint = arxiv_id(query.removeprefix("https://arxiv.org/abs/"))
+            if doi.startswith("10.48550/arxiv."):
+                preprint = arxiv_id(doi.removeprefix("10.48550/arxiv."))
+            if not preprint and not doi:
+                textual.append(query)
+                continue
+            provider = providers.get("arXiv" if preprint else "Crossref")
+            identifier = preprint or doi
+            if provider and self.state["usage"]["requests"] < self.budget["requests"]:
+                self.collect(provider.name, f"identifier · {identifier}",
+                             lambda: [item] if (item := provider.detail(identifier, self.guard, self.charge)) else [])
+        return textual
+
+    def discover_from_project(self, strategy):
+        with self.service.sessions() as db:
+            project = owned(db, ResearchProject, self.owner, self.project_id)
+            rows = memberships(db, project)
+        if strategy == "citations":
+            rows = [row for row in rows if row[2].id == self.state.get("seed_id")]
+        else:
+            rows.sort(key=lambda row: (bool(row[2].document_id), paper_order((row[1], row[2]))))
+        providers = {provider.name: provider for provider in self.discovery.providers}
+        cap = min(6, self.budget["requests"] // 2)
+        supported_seed = False
+
+        def fetch(provider, label, operation):
+            if provider is not None and self.state["usage"]["requests"] < cap:
+                self.collect(provider.name, label, operation)
+
+        for _, paper, work in rows[:3]:
+            snapshot = paper.snapshot
+            if strategy == "citations":
+                graph = providers.get("OpenAlex")
+                if graph and snapshot.get("openalex"):
+                    supported_seed = True
+                    for mode in ("references", "citing"):
+                        fetch(graph, f"project-{mode} · {work.identity}",
+                              lambda: graph.expand(snapshot, 8, self.guard, self.charge, mode=mode))
+                crossref = providers.get("Crossref")
+                for reference in snapshot.get("references", []):
+                    if crossref and reference.startswith("10."):
+                        supported_seed = True
+                        fetch(crossref, f"project-reference · {reference}",
+                              lambda: [entry] if (entry := crossref.detail(reference, self.guard, self.charge)) else [])
+            else:
+                arxiv = providers.get("arXiv")
+                crossref = providers.get("Crossref")
+                arxiv_id = snapshot.get("arxiv")
+                if arxiv and arxiv_id:
+                    fetch(arxiv, f"project-refresh · {arxiv_id}",
+                          lambda: [entry] if (entry := arxiv.detail(arxiv_id, self.guard, self.charge)) else [])
+                refreshed_doi = next((record["doi"] for record in self.records.values()
+                                      if arxiv_id and record["arxiv"] == arxiv_id and record["doi"]), "")
+                doi = refreshed_doi or snapshot.get("doi", "")
+                if crossref and doi and not doi.startswith("10.48550/arxiv."):
+                    fetch(crossref, f"project-refresh · {doi}",
+                          lambda: [entry] if (entry := crossref.detail(doi, self.guard, self.charge)) else [])
+        if strategy == "citations" and not supported_seed:
+            self.state["warnings"]["引文扩展"] = "所选论文的题录缺少可查询的已知引文标识，继续执行主题检索。"
+            self.save()
+
     def organize(self, plan):
         candidates = merge(self.records.values())
         self.state["normalized"] = len(candidates)
@@ -348,7 +439,18 @@ class Job:
             candidates = merge(self.records.values())
             self.state["normalized"] = len(candidates)
             self.state["relevant"] = sum(relevance(work, self.scope, plan)["relevance"] >= .18 for work in candidates)
+        published = {entry["doi"]: {"doi": entry["doi"], "url": entry["url"], "source": "Crossref", "kind": entry["kind"]}
+                     for entry in self.records.values() if entry["source"] == "Crossref" and entry["doi"]
+                     and entry["kind"] in {"journal-article", "proceedings-article", "book-chapter"}}
+        for work in candidates:
+            if work["arxiv"] and work["doi"] in published:
+                work["publication"] = published[work["doi"]]
         ranked = assess(candidates, self.scope, plan, self.state["evaluation_year"])
+        self.state["discovered"] = [{key: work[key] for key in ("identity", "title", "url")} for work in candidates]
+        if self.state.get("strategy") == "refresh":
+            ranked = self.keep_refreshed_works(candidates, ranked)
+        if self.state["completed"] < 7:
+            self.state["rule"] = RULE_VERSION
         self.save(6)
         if self.state["completed"] < 7:
             self.persist_collection(ranked)
@@ -356,6 +458,20 @@ class Job:
         if self.state["completed"] < 8:
             self.check_locations()
             self.save(8)
+
+    def keep_refreshed_works(self, candidates, ranked):
+        by_identity = {work["identity"]: work for work in candidates if
+                       any(" · project-refresh · " in action for action in work["discoveries"])}
+        included = {work["identity"] for work, _ in ranked}
+        with self.service.sessions() as db:
+            project = owned(db, ResearchProject, self.owner, self.project_id)
+            previous = memberships(db, project)
+        refreshed = []
+        for _, paper, work in previous:
+            snapshot = by_identity.get(work.identity)
+            if snapshot and work.identity not in included:
+                refreshed.append((snapshot, paper.assessment))
+        return ranked[:max(0, self.scope["paper_limit"] - len(refreshed))] + refreshed[:self.scope["paper_limit"]]
 
     def enrich(self, candidates, plan):
         providers = [provider for provider in self.discovery.providers if provider.supports_enrichment]
@@ -422,6 +538,9 @@ class Job:
     def persist_collection(self, ranked):
         with self.service.write_lock, self.service.sessions.begin() as db:
             run = db.get(ResearchRun, self.id)
+            project = owned(db, ResearchProject, self.owner, run.project_id) if run.project_id else None
+            if project and project.folder_id:
+                run.folder_id = project.folder_id
             folder = db.get(Folder, run.folder_id) if run.folder_id else None
             if ranked and folder is None:
                 base = clean_name(self.scope["field"], 43) or "领域调研"
@@ -435,6 +554,8 @@ class Job:
                 db.add(folder)
                 db.flush()
                 run.folder_id = folder.id
+                if project:
+                    project.folder_id = folder.id
             for position, (snapshot, assessment) in enumerate(ranked, 1):
                 work = db.scalar(select(ScholarlyWork).where(
                     ScholarlyWork.workspace_id == self.owner, ScholarlyWork.identity == snapshot["identity"]))
@@ -443,11 +564,16 @@ class Job:
                     db.add(work)
                     db.flush()
                 else:
+                    prior_publication = work.metadata_record.get("publication")
+                    if prior_publication and snapshot.get("doi") in {"", prior_publication["doi"]}:
+                        snapshot.setdefault("publication", prior_publication)
                     work.metadata_record = snapshot
                 paper = db.get(ResearchPaper, (self.id, work.id))
                 if paper is None:
+                    member = db.get(ResearchMembership, (project.id, work.id)) if project else None
                     db.add(ResearchPaper(run_id=self.id, work_id=work.id, position=position,
-                                         assessment=assessment, acquisition={}, snapshot=snapshot))
+                                         assessment=assessment, acquisition={}, snapshot=snapshot,
+                                         overrides=dict(member.overrides) if member else {}))
 
     def check_locations(self):
         with self.service.write_lock, self.service.sessions.begin() as db:
@@ -534,8 +660,10 @@ class Job:
                     db.flush()
                     index_tasks.append(job.id)
             save_guide(db, run, self.state, rows)
+            finish_project(db, run, rows, self.state)
+            self.state.pop("discovered", None)
             self.state["completed"] = len(STAGES)
-            self.state["rule"] = RULE_VERSION
+            self.state.setdefault("rule", RULE_VERSION)
             self.state["records"] = {}
             run.checkpoint = self.state
             task.status = "succeeded"

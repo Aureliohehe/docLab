@@ -248,3 +248,54 @@ test('新工作区和零入选有独立的空状态', async ({ page }) => {
   await expect(page.getByText('当前范围内没有入选论文。')).toBeVisible()
   await expect(page.getByRole('searchbox', { name: '搜索论文标题' })).toHaveCount(0)
 })
+
+test('研究项目继续调研、保存阅读状态和笔记关联', async ({ page }) => {
+  const projectId = '9'.repeat(32)
+  const projectPath = '/research/projects/' + projectId
+  const paper = { ...run.papers[0], reading_state: 'unread', run_id: id }
+  const note = { id: '8'.repeat(32), title: '项目笔记' }
+  const project = { id: projectId, scope: run.scope, guide_id: common.note_id, folder_id: common.folder_id,
+    created_at: common.created_at, updated_at: common.finished_at, papers: [paper], notes: [] as typeof note[],
+    runs: [{ ...common, project_id: projectId }], last_change_run_id: id }
+  await page.route('**/api/research/projects', (route) => route.fulfill({ json: { data: [project] } }))
+  await page.route('**/api/research/projects/' + projectId, (route) => route.fulfill({ json: { data: project } }))
+  await page.route('**/api/notes', (route) => route.fulfill({ json: { data: [note] } }))
+  await page.route('**/api/research/projects/' + projectId + '/notes/' + note.id, (route) => {
+    expect(route.request().method()).toBe('PUT')
+    project.notes = [note]
+    return route.fulfill({ json: { data: note } })
+  })
+  await page.route('**/api/research/projects/' + projectId + '/papers/' + paperId, (route) => {
+    expect(route.request().postDataJSON()).toEqual({ reading_state: 'read' })
+    paper.reading_state = 'read'
+    return route.fulfill({ json: { data: { id: paperId, reading_state: 'read', overrides: {} } } })
+  })
+  await page.route('**/api/research/' + id, (route) => route.fulfill({ json: { data: { ...run, project_id: projectId } } }))
+  await page.route('**/api/research', (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataJSON()).toMatchObject({ project_id: projectId, strategy: 'citations', seed_id: paperId, consent: true,
+        request_id: expect.stringMatching(/^[0-9a-f]{32}$/) })
+      return route.fulfill({ status: 202, json: { data: { ...run, project_id: projectId } } })
+    }
+    return route.fulfill({ json: { data: [] } })
+  })
+  await page.goto('/research')
+  await page.getByRole('link', { name: /KV Cache Management/ }).click()
+  await expect(page).toHaveURL(projectPath)
+  await expect(page.getByRole('heading', { name: '历史调研' })).toBeVisible()
+  await page.getByLabel(/^阅读状态 · /).selectOption('read')
+  await page.reload()
+  await expect(page.getByLabel(/^阅读状态 · /)).toHaveValue('read')
+  await page.getByLabel('阅读状态筛选').selectOption('unread')
+  await expect(page.getByText('没有符合筛选条件的论文。')).toBeVisible()
+  await page.getByLabel('阅读状态筛选').selectOption('')
+  await page.getByText('关联已有笔记', { exact: true }).click()
+  await page.getByLabel('选择要关联的笔记').selectOption(note.id)
+  await page.getByRole('button', { name: '关联笔记', exact: true }).click()
+  await expect(page.getByRole('link', { name: note.title })).toHaveAttribute('href', '/notes?id=' + note.id + '&researchProject=' + projectId)
+  await page.getByRole('button', { name: '继续调研', exact: true }).click()
+  await page.getByLabel('本轮目标').selectOption('citations')
+  await page.getByLabel('核心论文').selectOption(paperId)
+  await page.getByRole('button', { name: '授权并开始调研' }).click()
+  await expect(page.getByRole('link', { name: '返回研究项目' })).toHaveAttribute('href', projectPath)
+})
