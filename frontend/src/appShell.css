@@ -29,6 +29,7 @@
 .main-shell > .main-content:focus-visible { outline-offset: -2px; }
 .topbar { flex: none; min-height: 50px; display: flex; align-items: center; padding-inline: var(--gutter); border-bottom: 1px solid var(--line); }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-8); width: 100%; max-width: var(--width-standard); margin-inline: auto; }
+.topbar-location { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
 .workspace-location { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .search-trigger { display: flex; align-items: center; gap: var(--space-8); width: clamp(240px, 24vw, 320px); min-height: 34px; padding: 4px 8px; border: 1px solid var(--line); border-radius: var(--control-radius); color: var(--muted); background: var(--surface); font-size: 12px; }
 .search-trigger > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -69,7 +70,7 @@
 }
 
 /* Home and Studio share the same paper surfaces. Studio dialogs are teleported outside the shell. */
-:is(.home-shell, .shell:has(.document-studio, .library-page, .notes-workspace)),
+:is(.home-shell, .shell:has(.document-studio, .library-page, .notes-workspace, .research-page)),
 :root:has(.document-studio) :is(.tool-picker, .tool-next-dialog, .modal:has(#upload-title)) {
   --shell: #efeeeb;
   --panel: #fdfcf9;
@@ -84,7 +85,7 @@
 .home-shell { --home-width: 1240px; }
 .home-shell .topbar-inner { max-width: var(--home-width); }
 .shell:has(.tool-center) .topbar-inner { max-width: 1104px; }
-:root[data-theme="dark"] :is(.home-shell, .shell:has(.document-studio, .library-page, .notes-workspace)),
+:root[data-theme="dark"] :is(.home-shell, .shell:has(.document-studio, .library-page, .notes-workspace, .research-page)),
 :root[data-theme="dark"]:has(.document-studio) :is(.tool-picker, .tool-next-dialog, .modal:has(#upload-title)) {
   --shell: #151616;
   --panel: #1c1d1d;

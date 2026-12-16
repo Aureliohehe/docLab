@@ -1,352 +1,323 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { ArrowLeft, ArrowUpRight, BookOpen, Download, FileText, FolderOpen, Plus, Telescope } from 'lucide-vue-next'
-import { useRoute, useRouter } from 'vue-router'
-import { api, dateLabel, fileUrl, json, message, sizeLabel } from '../api'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { ArrowLeft, ArrowUpRight, FileText, FolderOpen, Search, X } from 'lucide-vue-next'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { api, dateLabel, json, message } from '../api'
 import type { ProcessingTask } from '../api'
-import { readingPriorities } from '../research'
-import type { PaperEdits, ResearchBudget, ResearchPaper, ResearchPlan, ResearchRun, ResearchScope, ResearchSummary } from '../research'
-import { taskActive, taskStatusNames } from '../tasks'
+import ResearchPaperRow from '../components/ResearchPaperRow.vue'
+import ResearchProcess from '../components/ResearchProcess.vue'
+import ResearchSetup from '../components/ResearchSetup.vue'
+import { readingPriorities, researchStatus } from '../research'
+import type { PaperDraft, PaperEdits, ResearchPaper, ResearchRun, ResearchSummary } from '../research'
+import { researchBrowse } from '../researchBrowse'
+import { taskActive } from '../tasks'
 import { useWorkspace } from '../store'
 import '../research.css'
 
 const route = useRoute()
 const router = useRouter()
 const store = useWorkspace()
+const selected = typeof route.params.id === 'string' ? route.params.id : ''
+const browse = researchBrowse(selected)
+const page = ref<HTMLElement>()
 const runs = ref<ResearchSummary[]>([])
 const run = ref<ResearchRun>()
 const loading = ref(true)
-const listLoading = ref(true)
 const error = ref('')
-const liveError = ref('')
-const acting = ref(false)
-const reload = ref(0)
-const queryText = ref('')
-const preview = ref<(ResearchPlan & { budgets: ResearchBudget })>()
-const form = reactive<ResearchScope>({
-  field: '', goal: '', focus: '', year_from: null, year_to: null, depth: 'standard', paper_limit: 16,
-  request_limit: null, download_policy: 'metadata', download_limit: 5, download_mb: 48, index: false, queries: [],
+const actionError = ref('')
+const taskPending = ref(false)
+const paperPending = ref(false)
+const editing = ref<{ id: string, draft: PaperDraft }>()
+const paperError = ref('')
+const importing = ref('')
+const acquisitionErrors = ref<Record<string, string>>({})
+const announcement = ref('')
+const controller = new AbortController()
+let timer: ReturnType<typeof setTimeout> | undefined
+let pollVersion = 0
+
+const status = computed(() => {
+  const current = run.value
+  if (!current) return undefined
+  const label = researchStatus(current,
+    current.papers.some((paper) => paper.acquisition.status === 'failed' || acquisitionErrors.value[paper.id]))
+  return { label, tone: label === '部分成功' ? 'warning'
+    : current.status === 'failed' ? 'danger' : current.status === 'succeeded' ? 'success' : 'neutral' }
 })
-const selected = computed(() => typeof route.params.id === 'string' ? route.params.id : '')
-const active = computed(() => run.value && taskActive(run.value))
-const filters = ref<'all' | 'pdf' | 'missing'>('all')
-const papers = computed(() => run.value?.papers.filter((paper) => filters.value === 'all' ||
-  (filters.value === 'pdf' ? Boolean(paper.document_id) : !paper.document_id)) ?? [])
-const editing = ref('')
-const downloading = ref('')
-const downloadFeedback = ref('')
-const edit = reactive({ category: '', priority: readingPriorities[0] as PaperEdits['priority'], position: 1, tags: '' })
+const active = computed(() => Boolean(run.value && taskActive(run.value)))
+const rows = computed(() => (run.value?.papers ?? []).map((paper, index) => ({
+  paper, order: index + 1, category: paper.overrides.category ?? paper.evaluation.category,
+  priority: paper.overrides.priority ?? paper.evaluation.priority,
+})))
+const categories = computed(() => Array.from(new Set(rows.value.map((row) => row.category))))
+const linked = computed(() => rows.value.filter(({ paper }) => paper.document_id).length)
+const indexes = computed(() => new Map(store.documents.map((document) => [document.id, document.index])))
+const filtering = computed(() => Boolean(browse.search.trim() || browse.category || browse.priority || browse.fullText !== 'all'))
+const filtered = computed(() => {
+  const query = browse.search.trim().normalize('NFKC').toLowerCase()
+  return rows.value.filter(({ paper, category, priority }) => {
+    if (query && !paper.work.title.normalize('NFKC').toLowerCase().includes(query)) return false
+    if (browse.category && browse.category !== category || browse.priority && browse.priority !== priority) return false
+    const linked = Boolean(paper.document_id)
+    const failed = paper.acquisition.status === 'failed' || Boolean(acquisitionErrors.value[paper.id])
+    return browse.fullText === 'all' || (browse.fullText === 'pdf' && linked)
+      || (browse.fullText === 'missing' && !linked) || (browse.fullText === 'available' && !linked && paper.can_download && !failed)
+      || (browse.fullText === 'failed' && !linked && failed)
+  })
+})
+const groups = computed(() => {
+  if (browse.view === 'route') return [{ title: '', rows: filtered.value }]
+  const grouped = new Map<string, typeof filtered.value>()
+  for (const row of filtered.value) {
+    const category = grouped.get(row.category) ?? []
+    category.push(row)
+    grouped.set(row.category, category)
+  }
+  return [...grouped].map(([title, rows]) => ({ title, rows }))
+})
 
-function requestScope(): ResearchScope {
-  return { ...form, year_from: form.year_from || null, year_to: form.year_to || null,
-    request_limit: form.request_limit || null, queries: queryText.value.split('\n').map((value) => value.trim()).filter(Boolean) }
+function clearFilters() {
+  browse.search = ''
+  browse.category = ''
+  browse.priority = ''
+  browse.fullText = 'all'
+  void nextTick(() => page.value?.querySelector<HTMLElement>('.research-search input')?.focus({ preventScroll: true }))
 }
 
-function numberText(label: number) {
-  return label ? sizeLabel(label) : '0 MB'
+function keepScroll() {
+  if (selected && run.value) browse.scroll = page.value?.closest('#main-content')?.scrollTop ?? 0
 }
 
-function remember(item: ResearchRun) {
-  const index = runs.value.findIndex(({ id }) => id === item.id)
-  if (index < 0) runs.value.unshift(item)
-  else runs.value[index] = item
-}
+onBeforeRouteLeave(keepScroll)
+onBeforeRouteUpdate((to, from) => {
+  if (to.path !== from.path) keepScroll()
+})
+
+onMounted(() => { void (selected ? refreshRun(true) : refreshList()) })
+onUnmounted(() => { controller.abort(); clearTimeout(timer) })
 
 async function refreshList() {
-  listLoading.value = true
-  liveError.value = ''
-  try { runs.value = await api<ResearchSummary[]>('/research') }
-  catch (cause) { liveError.value = message(cause) }
-  finally { listLoading.value = false }
+  loading.value = true
+  error.value = ''
+  try { runs.value = await api<ResearchSummary[]>('/research', { signal: controller.signal }) }
+  catch (cause) { if (!controller.signal.aborted) error.value = message(cause) }
+  finally { loading.value = false }
 }
 
-onMounted(refreshList)
-watch([selected, reload], ([id], _, cleanup) => {
-  run.value = undefined
-  error.value = ''
-  editing.value = ''
-  downloadFeedback.value = ''
-  filters.value = 'all'
-  loading.value = Boolean(id)
-  if (!id) return
-  const controller = new AbortController()
-  let timer: ReturnType<typeof setTimeout> | undefined
-  cleanup(() => { controller.abort(); clearTimeout(timer) })
-  async function poll() {
-    try {
-      const next = await api<ResearchRun>('/research/' + encodeURIComponent(id), { signal: controller.signal })
-      if (controller.signal.aborted) return
-      const previous = run.value
-      run.value = next
-      remember(next)
-      error.value = ''
-      if (taskActive(next)) timer = setTimeout(poll, 1200)
-      else if (!previous || taskActive(previous)) {
-        void store.refreshTasks().catch(() => {})
-        if (next.papers.some((paper) => paper.document_id)) void store.refreshLibrary().catch(() => {})
-      }
-    } catch (cause) {
-      if (controller.signal.aborted) return
-      error.value = message(cause)
-      if (run.value && taskActive(run.value)) timer = setTimeout(poll, 3000)
-    } finally {
-      if (!controller.signal.aborted) loading.value = false
+async function refreshRun(restore = false) {
+  clearTimeout(timer)
+  const version = ++pollVersion
+  try {
+    const next = await api<ResearchRun>('/research/' + selected, { signal: controller.signal })
+    if (controller.signal.aborted || version !== pollVersion) return
+    const previous = run.value
+    run.value = next
+    error.value = ''
+    if (taskActive(next)) timer = setTimeout(refreshRun, 1200)
+    else if (!previous || taskActive(previous)) {
+      void store.refreshTasks().catch(() => {})
+      if (next.papers.some((paper) => paper.document_id)) void store.refreshLibrary().catch(() => {})
+    }
+  } catch (cause) {
+    if (controller.signal.aborted || version !== pollVersion) return
+    error.value = message(cause)
+    if (active.value) timer = setTimeout(refreshRun, 3000)
+  } finally {
+    if (!controller.signal.aborted && version === pollVersion) loading.value = false
+  }
+  if (restore && run.value) {
+    await nextTick()
+    if (controller.signal.aborted) return
+    page.value?.closest('#main-content')?.scrollTo({ top: browse.scroll })
+    if (browse.focus) {
+      page.value?.querySelector<HTMLElement>(browse.focus)?.focus({ preventScroll: true })
+      browse.focus = ''
     }
   }
-  void poll()
-}, { immediate: true })
-
-watch(() => [form.field, form.goal, form.focus, form.depth, form.year_from, form.year_to, form.request_limit,
-  form.download_policy, form.download_limit, form.download_mb], () => { preview.value = undefined })
-
-async function perform(action: () => Promise<void>) {
-  if (acting.value) return
-  acting.value = true
-  liveError.value = ''
-  try { await action() }
-  catch (cause) { liveError.value = message(cause) }
-  finally { acting.value = false }
 }
 
-function plan() {
-  if (!form.field.trim()) return
-  void perform(async () => {
-    const result = await api<ResearchPlan & { budgets: ResearchBudget }>('/research/plan', json('POST', requestScope()))
-    preview.value = result
-    if (!queryText.value.trim()) queryText.value = result.queries.join('\n')
-  })
+async function created(item: ResearchRun) {
+  void store.refreshTasks().catch(() => {})
+  await router.push({ name: 'research', params: { id: item.id } })
 }
 
-function start() {
-  void perform(async () => {
-    const created = await api<ResearchRun>('/research', json('POST', { ...requestScope(), consent: true }))
-    remember(created)
-    void store.refreshTasks().catch(() => {})
-    await router.push({ name: 'research', params: { id: created.id } })
-  })
-}
-
-function taskAction(action: 'cancel' | 'retry') {
+async function taskAction(action: 'cancel' | 'retry') {
   const current = run.value
-  if (!current) return
-  void perform(async () => {
+  if (!current || taskPending.value) return
+  taskPending.value = true
+  actionError.value = ''
+  clearTimeout(timer)
+  pollVersion++
+  try {
     const task = await api<ProcessingTask>('/tasks/' + current.task_id + '/' + action, { method: 'POST' })
     store.rememberTask(task)
-    if (run.value?.id === current.id) reload.value++
-  })
-}
-
-async function downloadPaper(paper: ResearchPaper) {
-  const current = run.value
-  if (!current || downloading.value || acting.value) return
-  downloading.value = paper.id
-  liveError.value = ''
-  downloadFeedback.value = ''
-  try {
-    const { document_id } = await api<{ document_id: string }>(
-      '/research/' + current.id + '/papers/' + paper.id + '/acquire', json('POST', { consent: true }))
-    if (run.value?.id !== current.id) return
-    paper.document_id = document_id
-    paper.acquisition = { ...paper.acquisition, status: 'imported', reason: '开放 PDF 已关联到资料库' }
-    window.location.assign(fileUrl(document_id, true))
-    downloadFeedback.value = 'PDF 已保存到当前工作区的资料库，浏览器已收到下载请求。'
-    void store.refreshLibrary().catch(() => {})
+    if (action === 'retry') acquisitionErrors.value = {}
   } catch (cause) {
-    if (run.value?.id === current.id) liveError.value = message(cause)
+    actionError.value = message(cause)
   } finally {
-    downloading.value = ''
+    if (!controller.signal.aborted) await refreshRun()
+    taskPending.value = false
   }
 }
 
-function beginEdit(paper: ResearchPaper) {
-  editing.value = paper.id
-  edit.category = paper.overrides.category ?? paper.evaluation.category
-  edit.priority = paper.overrides.priority ?? paper.evaluation.priority
-  edit.position = paper.overrides.position ?? paper.position
-  edit.tags = (paper.overrides.tags ?? paper.evaluation.tags).join('、')
+function paperControl(id: string, action: string) {
+  return '#paper-' + CSS.escape(id) + ' [data-research-action="' + action + '"]'
 }
 
-function saveEdit(paper: ResearchPaper, reset = false) {
-  const current = run.value
-  if (!current) return
-  void perform(async () => {
-    const changes = reset ? { category: null, priority: null, position: null, tags: null } : {
-      category: edit.category.trim(), priority: edit.priority, position: edit.position,
-      tags: [...new Set(edit.tags.split(/[,，、]/).map((value) => value.trim()).filter(Boolean))],
+function editPaper(id: string, draft?: PaperDraft) {
+  paperError.value = ''
+  editing.value = draft ? { id, draft } : undefined
+}
+
+async function acquirePaper(paper: ResearchPaper) {
+  if (!run.value || importing.value || paperPending.value) return
+  const focused = document.activeElement === page.value?.querySelector(paperControl(paper.id, 'acquire'))
+  importing.value = paper.id
+  acquisitionErrors.value[paper.id] = ''
+  announcement.value = '正在获取 ' + paper.work.title
+  try {
+    const { document_id } = await api<{ document_id: string }>(
+      '/research/' + selected + '/papers/' + paper.id + '/acquire', json('POST', { consent: true }))
+    if (controller.signal.aborted) return
+    paper.document_id = document_id
+    paper.acquisition = { ...paper.acquisition, status: 'imported', reason: '已导入 Noema 资料库' }
+    announcement.value = '已导入资料库 · ' + paper.work.title
+    void store.refreshLibrary().catch(() => {})
+    await nextTick()
+    if (focused && document.activeElement === document.body) {
+      const target = page.value?.querySelector<HTMLElement>(paperControl(paper.id, 'read'))
+        ?? page.value?.querySelector<HTMLElement>('#research-results')
+      target?.focus({ preventScroll: true })
     }
-    const updated = await api<ResearchRun>('/research/' + current.id + '/papers/' + paper.id, json('PATCH', changes))
-    if (run.value?.id === current.id) {
-      run.value = updated
-      editing.value = ''
-    }
-  })
+  } catch (cause) {
+    if (!controller.signal.aborted) acquisitionErrors.value[paper.id] = message(cause)
+    announcement.value = ''
+  } finally {
+    importing.value = ''
+  }
+}
+
+async function savePaper(paper: ResearchPaper, edits: PaperEdits | null) {
+  if (!run.value || paperPending.value || importing.value) return
+  paperPending.value = true
+  paperError.value = ''
+  try {
+    const changes = edits ?? { category: null, priority: null, position: null, tags: null }
+    const updated = await api<ResearchRun>('/research/' + selected + '/papers/' + paper.id, json('PATCH', changes))
+    if (controller.signal.aborted) return
+    run.value = updated
+    editing.value = undefined
+    announcement.value = edits ? '已保存分类和阅读顺序。' : '已恢复推荐分类和阅读顺序。'
+    paperPending.value = false
+    await nextTick()
+    const target = page.value?.querySelector<HTMLElement>(paperControl(paper.id, 'edit'))
+      ?? page.value?.querySelector<HTMLElement>('#research-results')
+    target?.focus()
+  } catch (cause) {
+    if (!controller.signal.aborted) paperError.value = message(cause)
+  } finally {
+    paperPending.value = false
+  }
 }
 </script>
 
 <template>
-  <div class="page research-page">
-    <header class="page-head research-heading">
-      <div>
-        <RouterLink v-if="selected" class="text-link research-back" to="/research"><ArrowLeft :size="15" /> 研究</RouterLink>
+  <div ref="page" class="page research-page" :class="{ 'research-home': !selected }">
+    <header class="research-heading">
+      <div class="research-heading-main">
+        <RouterLink v-if="selected" class="research-link research-back" to="/research">
+          <ArrowLeft :size="15" aria-hidden="true" /> 调研记录
+        </RouterLink>
         <h1>{{ selected ? run?.field || '领域调研' : '研究' }}</h1>
-        <p v-if="!selected">从一个研究领域开始，建立可追溯的论文集合与阅读路线。</p>
-        <p v-else-if="run">{{ taskStatusNames[run.status] }} · {{ dateLabel(run.created_at) }}</p>
+        <div v-if="run && status" class="research-run-meta">
+          <span class="research-run-status" :data-tone="status.tone">{{ status.label }}</span>
+          <time v-if="run.finished_at" :datetime="run.finished_at">{{ dateLabel(run.finished_at) }}{{ run.status === 'succeeded' ? '完成' : '结束' }}</time>
+          <time v-else :datetime="run.created_at">{{ dateLabel(run.created_at) }}提交</time>
+          <span v-if="run.can_retry && !active" class="research-caption muted">可从检查点继续</span>
+        </div>
       </div>
-      <RouterLink v-if="selected" class="button" to="/research"><Plus :size="16" /> 新建调研</RouterLink>
+      <div v-if="run" class="research-actions research-destinations">
+        <RouterLink v-if="run.note_id" id="research-guide-link" class="button" :to="{ name: 'notes', query: { id: run.note_id, research: run.id } }"
+          @click="browse.focus = '#research-guide-link'"><FileText :size="16" aria-hidden="true" /> 领域导读</RouterLink>
+        <RouterLink v-if="run.folder_id" id="research-library-link" class="button" :to="{ name: 'library', query: { folder: run.folder_id, research: run.id } }"
+          @click="browse.focus = '#research-library-link'"><FolderOpen :size="16" aria-hidden="true" /> 资料库文件夹</RouterLink>
+      </div>
     </header>
 
-    <p v-if="liveError" class="error" role="alert">{{ liveError }} <button v-if="!selected" class="text-link" type="button" @click="refreshList">刷新记录</button></p>
-
-    <template v-if="!selected">
-      <form class="card research-form" @submit.prevent="start">
-        <h2><Telescope :size="19" /> 领域调研</h2>
-        <label class="field">研究领域<input v-model="form.field" required maxlength="200" placeholder="例如 KV Cache Management" /></label>
-        <fieldset class="research-download-choice">
-          <legend>全文获取</legend>
-          <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="metadata" /> 仅收集论文题录</label>
-          <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="open_access" /> 自动获取开放 PDF 并导入资料库</label>
-          <p class="muted">获取的 PDF 会保存在当前工作区的资料库，可按调研文件夹和论文分类标签查找。调研结束后也可以逐篇下载到电脑。</p>
-        </fieldset>
-        <details class="research-options">
-          <summary>范围与资源设置</summary>
-          <div class="research-fields">
-            <label class="field">研究目标<input v-model="form.goal" maxlength="500" /></label>
-            <label class="field">研究重点<input v-model="form.focus" maxlength="300" placeholder="多个重点可用顿号分隔" /></label>
-            <label class="field">起始年份<input v-model="form.year_from" type="number" min="1500" max="2100" placeholder="不限" /></label>
-            <label class="field">结束年份<input v-model="form.year_to" type="number" min="1500" max="2100" placeholder="不限" /></label>
-            <label class="field">调研深度<select v-model="form.depth"><option value="quick">快速</option><option value="standard">标准</option><option value="deep">深入</option></select></label>
-            <label class="field">集合论文数上限<input v-model="form.paper_limit" required type="number" min="3" max="36" /></label>
-            <label class="field">学术 API 请求上限<input v-model="form.request_limit" type="number" min="4" max="36" placeholder="按调研深度设置" /></label>
-            <template v-if="form.download_policy === 'open_access'">
-              <label class="field">尝试下载的论文数上限<input v-model="form.download_limit" required type="number" min="0" max="12" /></label>
-              <label class="field">下载总量上限（MB）<input v-model="form.download_mb" required type="number" min="4" max="128" /></label>
-            </template>
-            <label class="field research-query-field">自定义检索词<textarea v-model="queryText" rows="4" maxlength="1205" placeholder="每行一条，留空时自动生成" /></label>
-          </div>
-          <button type="button" class="button" :disabled="acting || !form.field.trim()" @click="plan">生成并预览检索词</button>
-          <p v-if="preview" class="muted">概念 {{ preview.concepts.join('、') }}。每次最多 {{ preview.budgets.requests }} 次学术请求、{{ preview.budgets.candidates }} 条候选记录，在 {{ preview.budgets.seconds }} 秒内执行。</p>
-        </details>
-        <label v-if="form.download_policy === 'open_access'" class="research-check"><input v-model="form.index" type="checkbox" /> 为已关联的 PDF 建立本地文本索引</label>
-        <p class="muted">提交即授权将检索词和年份发送给 OpenAlex、Crossref 和 arXiv。标准调研最多执行 24 次学术请求。<template v-if="form.download_policy === 'open_access'">本次最多尝试获取 {{ form.download_limit }} 篇开放 PDF，累计 {{ form.download_mb }} MB。</template></p>
-        <button class="button primary" :disabled="acting || !form.field.trim()"><Telescope :size="16" /> {{ acting ? '正在提交…' : '授权并开始调研' }}</button>
-      </form>
-
+    <div v-if="!selected" class="research-home-layout">
+      <ResearchSetup @created="created" />
       <section class="research-history" aria-labelledby="research-history">
         <h2 id="research-history">调研记录</h2>
-        <p v-if="listLoading" role="status" class="muted">正在读取调研记录…</p>
-        <p v-else-if="!runs.length && !liveError" class="muted">当前工作区暂无调研记录。</p>
-        <RouterLink v-for="item in runs" :key="item.id" class="research-record"
-          :to="{ name: 'research', params: { id: item.id } }">
-          <BookOpen :size="17" /><strong>{{ item.field }}</strong><span>{{ taskStatusNames[item.status] }} · {{ dateLabel(item.created_at) }}</span><ArrowUpRight :size="15" />
-        </RouterLink>
+        <p v-if="loading" role="status" class="muted">正在读取调研记录…</p>
+        <p v-else-if="error" class="error" role="alert">{{ error }} <button class="research-link" type="button" @click="refreshList">重新读取</button></p>
+        <p v-else-if="!runs.length" class="muted">当前工作区暂无调研记录。</p>
+        <ul v-else>
+          <li v-for="item in runs" :key="item.id">
+            <RouterLink class="research-record" :to="{ name: 'research', params: { id: item.id } }">
+              <strong>{{ item.field }}</strong><ArrowUpRight :size="15" aria-hidden="true" />
+              <span>{{ researchStatus(item) }} · {{ dateLabel(item.finished_at || item.created_at) }}</span>
+            </RouterLink>
+          </li>
+        </ul>
       </section>
-    </template>
+    </div>
 
     <template v-else>
       <p v-if="loading" role="status" class="muted">正在读取调研…</p>
-      <p v-if="error" role="alert" class="error">{{ error }} <button class="text-link" type="button" @click="reload++">重新加载</button></p>
+      <p v-if="error" role="alert" class="error">{{ error }} <button class="research-link" type="button" @click="refreshRun()">重新读取</button></p>
+      <p v-if="actionError" role="alert" class="error">{{ actionError }}</p>
+      <p class="sr-only" role="status">{{ announcement }}</p>
       <template v-if="run">
-        <section class="card research-progress" aria-labelledby="research-progress">
-          <div class="research-section-head">
-            <h2 id="research-progress">调研进度</h2>
-            <div class="research-actions">
-              <RouterLink class="text-link" :to="{ name: 'tasks', query: { selected: run.task_id } }">查看活动 <ArrowUpRight :size="14" /></RouterLink>
-              <button v-if="active" type="button" class="button" :disabled="acting" @click="taskAction('cancel')">取消任务</button>
-              <button v-if="run.can_retry" type="button" class="button" :disabled="acting" @click="taskAction('retry')">授权并继续调研</button>
+        <ResearchProcess v-if="active || run.completed < 7" :run="run" :pending="taskPending" @action="taskAction" />
+        <section v-if="run.completed >= 7" class="research-results" aria-labelledby="research-results">
+          <div class="research-collection-head">
+            <div>
+              <h2 id="research-results" tabindex="-1">论文集合</h2>
+              <p class="muted"><strong>{{ rows.length }}</strong> 篇入选 <span aria-hidden="true">·</span> <strong>{{ linked }}</strong> 篇已关联全文</p>
+            </div>
+            <div v-if="rows.length" class="research-mode" role="group" aria-label="论文浏览方式">
+              <button type="button" :aria-pressed="browse.view === 'route'" @click="browse.view = 'route'">阅读路线</button>
+              <button type="button" :aria-pressed="browse.view === 'category'" @click="browse.view = 'category'">按分类</button>
             </div>
           </div>
-          <p v-if="run.error" class="error" role="alert">{{ run.error }}</p>
-          <p v-if="active" role="status" class="muted">{{ run.status === 'queued' ? '等待执行' : run.stages[run.completed] }} · {{ run.completed }}/{{ run.stages.length }} 阶段完成</p>
-          <progress :value="run.completed" :max="run.stages.length" aria-label="已完成调研阶段" />
-          <ol class="research-stages">
-            <li v-for="(stage, index) in run.stages" :key="stage" :aria-current="index === run.completed && active ? 'step' : undefined">
-              <span>{{ index < run.completed ? '✓' : index + 1 }}</span>{{ stage }}
-            </li>
-          </ol>
-          <details class="research-options">
-            <summary>研究范围、检索式与资源用量</summary>
-            <p v-if="run.scope.goal">{{ run.scope.goal }}</p><p v-if="run.scope.focus">{{ run.scope.focus }}</p>
-            <p>{{ run.scope.year_from ?? '不限' }} 至 {{ run.scope.year_to ?? '不限' }} · {{ run.plan.concepts.join('、') }}</p>
-            <ul><li v-for="query in run.plan.queries" :key="query">{{ query }}</li></ul>
-            <p>本次执行已使用 {{ run.usage.requests }} / {{ run.budgets.requests }} 次学术请求，
-              下载 {{ numberText(run.usage.download_bytes) }} / {{ numberText(run.budgets.download_bytes) }}，
-              第 {{ run.attempts }} / {{ run.budgets.attempts }} 次执行。</p>
-            <p>候选上限 {{ run.budgets.candidates }} 条，引用扩展 {{ run.budgets.graph_depth }} 层，
-              每次执行最多 {{ run.budgets.seconds }} 秒，单篇 PDF 上限 {{ sizeLabel(run.budgets.file_bytes) }}。</p>
-            <p v-if="run.can_retry" class="muted">继续调研会沿用当前范围和检查点，并重新授权同等的单次执行预算。</p>
-            <p v-if="Object.keys(run.warnings).length" role="status" class="muted">
-              <span v-for="(warning, source) in run.warnings" :key="source" class="research-warning">{{ source }} · {{ warning }}</span>
-            </p>
-          </details>
-        </section>
-
-        <section v-if="run.completed >= 7" aria-labelledby="research-results" class="research-results">
-          <div class="research-section-head">
-            <div><h2 id="research-results">论文集合</h2><p class="muted">{{ run.normalized ?? 0 }} 篇去重后记录，{{ run.papers.length }} 篇入选</p></div>
-            <div class="research-actions">
-              <RouterLink v-if="run.note_id" class="button" :to="{ name: 'notes', query: { id: run.note_id } }"><FileText :size="15" /> 领域导读</RouterLink>
-              <RouterLink v-if="run.folder_id" class="button" :to="{ name: 'library', query: { folder: run.folder_id } }"><FolderOpen :size="16" /> 资料库文件夹</RouterLink>
+          <ResearchProcess v-if="!active" :run="run" :pending="taskPending" @action="taskAction" />
+          <template v-if="rows.length">
+            <div class="research-toolbar" role="group" aria-label="论文筛选">
+              <label class="input-icon research-search"><Search :size="16" aria-hidden="true" />
+                <input v-model="browse.search" type="search" placeholder="搜索论文标题" aria-label="搜索论文标题" />
+              </label>
+              <select v-model="browse.category" aria-label="研究方向">
+                <option value="">全部研究方向</option><option v-for="category in categories" :key="category">{{ category }}</option>
+              </select>
+              <select v-model="browse.priority" aria-label="阅读优先级筛选">
+                <option value="">全部优先级</option><option v-for="priority in readingPriorities" :key="priority">{{ priority }}</option>
+              </select>
+              <select v-model="browse.fullText" aria-label="全文筛选">
+                <option value="all">全部全文状态</option><option value="pdf">已关联 PDF</option><option value="missing">未关联 PDF</option>
+                <option value="available">可获取开放全文</option><option value="failed">全文获取失败</option>
+              </select>
+              <button v-if="filtering" type="button" class="icon-btn" title="清除筛选" aria-label="清除论文筛选" @click="clearFilters"><X :size="16" aria-hidden="true" /></button>
             </div>
-          </div>
-          <p v-if="downloadFeedback" role="status">{{ downloadFeedback }}</p>
-          <label v-if="run.papers.length" class="research-filter">全文筛选
-            <select v-model="filters"><option value="all">全部论文</option><option value="pdf">已关联 PDF</option><option value="missing">未关联 PDF</option></select>
-          </label>
-          <p v-if="!papers.length" class="muted">{{ run.papers.length ? '没有符合筛选条件的论文。' : '在当前范围和预算内未发现足够相关的论文。' }}</p>
-          <ol v-else class="research-papers">
-            <li v-for="(paper, index) in papers" :key="paper.id" class="card research-paper">
-              <div class="research-paper-top">
-                <span class="research-reading-order" :aria-label="'阅读顺序 ' + (run.papers.indexOf(paper) + 1)">{{ filters === 'all' ? index + 1 : run.papers.indexOf(paper) + 1 }}</span>
-                <div>
-                  <h3><a :href="paper.work.url" target="_blank" rel="noopener noreferrer">{{ paper.work.title }} <ArrowUpRight :size="14" /></a></h3>
-                  <p class="muted">{{ [paper.work.authors.slice(0, 4).join('、'), paper.work.date, paper.work.venue].filter(Boolean).join(' · ') }}</p>
-                </div>
-                <span class="research-priority">{{ paper.overrides.priority ?? paper.evaluation.priority }}</span>
-              </div>
-              <div class="research-paper-body">
-                <p class="research-tags"><span>{{ paper.overrides.category ?? paper.evaluation.category }}</span><span v-for="tag in (paper.overrides.tags ?? paper.evaluation.tags)" :key="tag">{{ tag }}</span></p>
-                <p>{{ paper.evaluation.reason }}。</p>
-                <p v-if="paper.acquisition.reason" class="muted">{{ paper.acquisition.reason }}</p>
-                <details class="research-paper-evidence">
-                  <summary>摘要与评价依据</summary>
-                  <p class="muted">{{ paper.work.abstract || '数据源未提供摘要。' }}</p>
-                  <p>评价版本 {{ paper.evaluation.rule }} · 综合分 {{ paper.evaluation.score }} · 主题匹配 {{ paper.evaluation.relevance }} · 目标匹配 {{ paper.evaluation.goal }} · 候选集被引 {{ paper.evaluation.inbound }}</p>
-                  <p>影响分 {{ paper.evaluation.impact }} · 方向代表性 {{ paper.evaluation.representative }} · 时效分 {{ paper.evaluation.recency }} · 分类覆盖加分 {{ paper.evaluation.coverage_bonus }}</p>
-                  <p v-if="paper.acquisition.version">已获取版本 {{ paper.acquisition.version }}<span v-if="paper.acquisition.license"> · {{ paper.acquisition.license }}</span></p>
-                  <ul><li v-for="record in paper.work.records" :key="record.source + record.id"><a class="text-link" :href="record.url" target="_blank" rel="noopener noreferrer">{{ record.source }} · {{ record.id }}</a></li></ul>
-                  <details v-if="paper.evaluation.alternate_records?.length">
-                    <summary>同名相关记录</summary>
-                    <ul><li v-for="record in paper.evaluation.alternate_records" :key="record.source + record.id"><a class="text-link" :href="record.url" target="_blank" rel="noopener noreferrer">{{ record.source }} · {{ record.id }} · {{ record.version }}</a></li></ul>
-                  </details>
-                  <p class="muted">{{ paper.work.discoveries.join('；') }}</p>
-                </details>
-                <div class="research-actions">
-                  <template v-if="paper.document_id">
-                    <RouterLink class="text-link" :to="{ name: 'reader', params: { id: paper.document_id } }">阅读 PDF <ArrowUpRight :size="14" /></RouterLink>
-                    <a class="text-link" :href="fileUrl(paper.document_id, true)" download><Download :size="14" /> 下载 PDF</a>
-                  </template>
-                  <button v-else-if="!active && paper.can_download" class="text-link" type="button"
-                    :disabled="Boolean(downloading) || acting" @click="downloadPaper(paper)">
-                    <Download :size="14" /> {{ downloading === paper.id ? '正在获取 PDF…' : '获取并下载 PDF' }}
-                  </button>
-                  <button v-if="!active && editing !== paper.id" class="text-link" type="button" @click="beginEdit(paper)">编辑分类与顺序</button>
-                </div>
-                <form v-if="editing === paper.id" class="research-edit" @submit.prevent="saveEdit(paper)">
-                  <div class="research-fields">
-                    <label class="field">主分类<input v-model="edit.category" required maxlength="80" /></label>
-                    <label class="field">阅读优先级<select v-model="edit.priority"><option v-for="priority in readingPriorities" :key="priority">{{ priority }}</option></select></label>
-                    <label class="field">同优先级内的顺序<input v-model="edit.position" type="number" required min="1" max="36" /></label>
-                    <label class="field">标签<input v-model="edit.tags" placeholder="用顿号分隔，最多 8 个" /></label>
-                  </div>
-                  <div class="research-actions">
-                    <button class="button primary" :disabled="acting">保存</button>
-                    <button class="button" type="button" :disabled="acting" @click="saveEdit(paper, true)">恢复推荐</button>
-                    <button class="text-link" type="button" @click="editing = ''">取消编辑</button>
-                  </div>
-                </form>
-              </div>
-            </li>
-          </ol>
+            <p v-if="filtering" role="status" class="muted research-filter-count">{{ filtered.length }} / {{ rows.length }} 篇</p>
+            <div v-if="!filtered.length" class="research-empty">
+              <p>没有符合筛选条件的论文。</p><button type="button" class="button" @click="clearFilters">清除筛选</button>
+            </div>
+            <section v-for="group in filtered.length ? groups : []" :key="group.title" class="research-group" :aria-label="group.title || '阅读路线'">
+              <h3 v-if="group.title" class="research-group-head">{{ group.title }} <span>{{ group.rows.length }} 篇</span></h3>
+              <ol class="research-papers">
+                <ResearchPaperRow v-for="{ paper, order } in group.rows" :key="paper.id" :paper="paper" :run-id="run.id" :order="order"
+                  :expanded="browse.expanded.has(paper.id)" :draft="editing?.id === paper.id ? editing.draft : undefined"
+                  :active="active" :pending="paperPending || taskPending || Boolean(importing)"
+                  :importing="importing === paper.id" :download-busy="Boolean(importing)" :acquisition-error="acquisitionErrors[paper.id]"
+                  :save-error="editing?.id === paper.id ? paperError : undefined"
+                  :document-index="paper.document_id ? indexes.get(paper.document_id) : undefined"
+                  @expand="$event ? browse.expanded.add(paper.id) : browse.expanded.delete(paper.id)"
+                  @edit="editPaper(paper.id, $event)" @acquire="acquirePaper(paper)"
+                  @save="savePaper(paper, $event)" @navigate="browse.focus = paperControl(paper.id, $event)" />
+              </ol>
+            </section>
+          </template>
+          <div v-else class="research-empty"><p>当前范围内没有入选论文。</p><RouterLink class="button" to="/research">调整范围，开始新调研</RouterLink></div>
         </section>
       </template>
     </template>

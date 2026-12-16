@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { researchReturn } from '../research'
 import { ArrowLeft, Bookmark, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, GripHorizontal, Highlighter, Languages, Maximize, MessageCircle, Minus, NotebookPen, PanelLeftClose, PanelLeftOpen, Plus, ScanLine, Search, Sparkles } from 'lucide-vue-next'
 import { useMessage } from 'naive-ui'
 import type { PDFDocumentProxy, PDFDocumentLoadingTask } from 'pdfjs-dist/legacy/build/pdf.mjs'
@@ -72,6 +73,8 @@ let floatDrag: { mode: 'move' | 'resize'; pointerId: number; x: number; y: numbe
 const assistantToggle = ref<HTMLButtonElement>()
 const outlineToggle = ref<HTMLButtonElement>()
 const assistantFocus = computed(() => typeof route.query.assistant === 'string' ? route.query.assistant : '')
+const returnToResearch = computed(() => researchReturn(route.query.research))
+const returnLabel = computed(() => returnToResearch.value ? '返回调研' : '返回资料库')
 const layout = ref<HTMLElement>()
 const outlineWidth = ref(238)
 const assistantWidth = ref(380)
@@ -681,7 +684,7 @@ onUnmounted(() => {
 <template>
   <div class="reader">
     <header class="reader-toolbar" aria-label="阅读工具栏">
-      <RouterLink class="icon-btn reader-back" to="/library" title="返回资料库" aria-label="返回资料库"><ArrowLeft :size="18" /></RouterLink>
+      <RouterLink class="icon-btn reader-back" :to="returnToResearch || '/library'" :title="returnLabel" :aria-label="returnLabel"><ArrowLeft :size="18" /></RouterLink>
       <button v-if="!loading && !loadingError" ref="outlineToggle" class="icon-btn reader-outline-toggle" type="button"
         :aria-label="side ? '收起文档导航' : '展开文档导航'" :title="side ? '收起文档导航' : '展开文档导航'"
         :aria-expanded="side" @click="togglePanel('outline')">
@@ -727,7 +730,7 @@ onUnmounted(() => {
       <p role="alert">{{ loadingError }}</p>
       <div class="reader-recovery">
         <button type="button" class="button" @click="loadDocument">重新加载 PDF</button>
-        <RouterLink class="button" to="/library">返回资料库</RouterLink>
+        <RouterLink class="button" :to="returnToResearch || '/library'">{{ returnLabel }}</RouterLink>
       </div>
     </div>
     <p v-else-if="loading" class="loading" role="status">正在加载 PDF…</p>

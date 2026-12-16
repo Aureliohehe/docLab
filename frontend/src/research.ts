@@ -45,8 +45,10 @@ export interface ResearchSummary {
   error: string | null
   task_id: string
   created_at: string
+  finished_at: string | null
   attempts: number
   completed: number
+  warning_count: number
   folder_id: string | null
   note_id: string | null
 }
@@ -57,6 +59,8 @@ export interface PaperEdits {
   position: number
   tags: string[]
 }
+
+export type PaperDraft = Omit<PaperEdits, 'tags'> & { tagsText: string }
 
 export interface ResearchPaper {
   id: string
@@ -125,4 +129,40 @@ export interface ResearchRun extends ResearchSummary {
   stage_error: { stage: number; message: string } | null
   can_retry: boolean
   papers: ResearchPaper[]
+}
+
+export function researchReturn(value: unknown) {
+  return typeof value === 'string' && /^[a-f0-9]{32}$/.test(value)
+    ? { name: 'research', params: { id: value } } : undefined
+}
+
+export function researchStatus(run: Pick<ResearchSummary, 'status' | 'warning_count'>, failedFullText = false) {
+  if (run.status === 'succeeded' && (run.warning_count || failedFullText)) return '部分成功'
+  return { queued: '待启动', running: '正在执行', succeeded: '已完成', failed: '失败', cancelled: '已取消' }[run.status]
+}
+
+const publicationVenues = new Map([
+  ['arxiv', 'arXiv'],
+  ['neural information processing systems', 'Neural Information Processing Systems'],
+  ['transactions on machine learning research', 'Transactions on Machine Learning Research'],
+  ['international conference on machine learning', 'International Conference on Machine Learning'],
+])
+
+export function publicationLine(work: ResearchPaper['work']) {
+  const authors = work.authors.map((author) => author.trim()).filter(Boolean)
+  const byline = authors.slice(0, 3).join('、') + (authors.length > 3 ? ' 等' : '')
+  const date = work.date.trim()
+  const parts = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(date)
+  let publicationDate = date
+  if (parts) {
+    const [, year, month, day] = parts
+    // Aggregated venue records can use January 1 for year-only dates.
+    const yearOnly = month === '01' && day === '01'
+      && work.records.some((record) => record.source === 'OpenAlex')
+    publicationDate = year + '年'
+      + (month && !yearOnly ? Number(month) + '月' : '')
+      + (day && !yearOnly ? Number(day) + '日' : '')
+  }
+  const venue = work.venue.trim().replace(/\s+/g, ' ')
+  return [byline, publicationVenues.get(venue.toLowerCase()) ?? venue, publicationDate].filter(Boolean).join(' · ')
 }

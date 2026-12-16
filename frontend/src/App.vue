@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowUpFromLine, FileText, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-vue-next'
+import { ArrowLeft, ArrowUpFromLine, FileText, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun } from 'lucide-vue-next'
 import { darkTheme, NConfigProvider, NMessageProvider, zhCN } from 'naive-ui'
 import { useWorkspace } from './store'
 import { message } from './api'
@@ -17,6 +17,7 @@ import { dark, toggleTheme } from './theme'
 import { browserPreference } from './browserPreferences'
 import { operations } from './tools'
 import { readingPosition } from './reading'
+import { researchReturn } from './research'
 import './taskCenter.css'
 import './appShell.css'
 
@@ -57,6 +58,7 @@ const themeOverrides = computed(() => ({
   },
 }))
 const current = computed(() => nav.find((item) => item.name === route.name)?.label)
+const returnToResearch = computed(() => route.name === 'library' || route.name === 'notes' ? researchReturn(route.query.research) : undefined)
 const scrollPositions = new Map<string, number>()
 const scrollKey = computed(() => layout.value === 'workspace' ? undefined : route.path)
 watch(scrollKey, async (key, previous) => {
@@ -144,8 +146,11 @@ onUnmounted(() => window.removeEventListener('keydown', shortcut))
         <div class="main-shell">
           <header v-if="!isReader" class="topbar">
             <div class="topbar-inner">
-              <h1 v-if="route.name === 'library'" class="workspace-location">{{ current }}</h1>
-              <span v-else class="workspace-location">{{ current }}</span>
+              <div class="topbar-location">
+                <RouterLink v-if="returnToResearch" class="icon-btn" :to="returnToResearch" title="返回调研" aria-label="返回调研"><ArrowLeft :size="16" aria-hidden="true" /></RouterLink>
+                <h1 v-if="route.name === 'library'" class="workspace-location">{{ current }}</h1>
+                <span v-else class="workspace-location">{{ current }}</span>
+              </div>
               <div class="topbar-utilities">
                 <button type="button" class="search-trigger" :disabled="!ready" aria-keyshortcuts="Control+K Meta+K"
                   :title="`搜索或执行命令（${searchShortcut}）`" @click="commandsOpen = true">

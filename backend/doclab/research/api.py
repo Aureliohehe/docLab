@@ -83,8 +83,9 @@ class PaperEdit(BaseModel):
 
 def summary(run, task):
     return {"id": run.id, "field": run.scope["field"], "status": task.status, "error": task.error,
-            "task_id": task.id, "created_at": run.created_at, "attempts": run.attempts,
-            "completed": run.checkpoint["completed"], "folder_id": run.folder_id, "note_id": run.note_id}
+            "task_id": task.id, "created_at": run.created_at, "finished_at": task.finished_at, "attempts": run.attempts,
+            "completed": run.checkpoint["completed"], "warning_count": len(run.checkpoint["warnings"]),
+            "folder_id": run.folder_id, "note_id": run.note_id}
 
 
 def detail(db, run):

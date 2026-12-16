@@ -108,6 +108,7 @@ def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
     assert not provider.calls
     result = finished(client, create(client, download_policy="open_access", index=True, download_limit=2))
     assert result["status"] == "succeeded", result
+    assert result["finished_at"] > result["created_at"]
     assert result["completed"] == 10 and len(result["papers"]) == 2
     assert result["warnings"]["Limited"] == "请求受限（429）"
     assert len(set(provider.calls)) > 1
