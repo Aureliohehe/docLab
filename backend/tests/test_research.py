@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from dataclasses import asdict
 from threading import Event
 from time import monotonic, sleep
@@ -61,8 +62,8 @@ def finished(client, run):
     pytest.fail(f"task did not end: {result}")
 
 
-@pytest.fixture
-def local(tmp_path, monkeypatch):
+@contextmanager
+def research_workspace(tmp_path, monkeypatch):
     pdf = tmp_path / "sample.pdf"
     write_pdf(pdf, "Original generated research test sample")
     pdf_bytes = pdf.read_bytes()
@@ -94,6 +95,12 @@ def local(tmp_path, monkeypatch):
         yield client, app, provider, fail
 
 
+@pytest.fixture
+def local(tmp_path, monkeypatch):
+    with research_workspace(tmp_path, monkeypatch) as workspace:
+        yield workspace
+
+
 def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
     client, app, provider, _ = local
     assert client.post("/api/research", json={"field": "KV Cache Management"}).status_code == 422
@@ -113,6 +120,7 @@ def test_workflow_reuses_documents_indexes_and_exposes_evidence(local):
     assert client.get(f'/api/tasks/{result["task_id"]}').json()["data"]["result"]["research_id"] == result["id"]
     found = client.get("/api/documents", params={"folder": result["folder_id"]}).json()["data"]
     assert found[0]["id"] == paper["document_id"] and "Memory Management" in found[0]["tags"]
+    assert paper["evaluation"]["category"] in found[0]["tags"]
     stop = monotonic() + 6
     while monotonic() < stop:
         index = client.get(f'/api/documents/{paper["document_id"]}/index').json()["data"]
@@ -320,12 +328,16 @@ def test_default_metadata_and_opt_in_single_pdf_download(local):
     assert client.post(action, json={"consent": True}).status_code == 502
     assert client.get("/api/documents").json()["data"] == []
     fail["current"] = False
+    client.patch(path + available["id"], json={"category": "系统设计", "tags": ["开放获取"]}).raise_for_status()
     response = client.post(action, json={"consent": True})
     assert response.status_code == 200, response.text
     document_id = response.json()["data"]["document_id"]
     attachment = client.get(f"/api/documents/{document_id}/file?download=true")
     assert attachment.status_code == 200 and attachment.content.startswith(b"%PDF-")
     assert attachment.headers["content-disposition"].startswith("attachment;")
+    matching = client.get("/api/documents", params={"folder": run["folder_id"], "tag": "系统设计"}).json()["data"]
+    assert [doc["id"] for doc in matching] == [document_id]
+    assert set(matching[0]["tags"]) == {"系统设计", "开放获取"}
     repeated = client.post(action, json={"consent": True})
     assert repeated.json()["data"]["document_id"] == document_id
     current = client.get(f'/api/research/{run["id"]}').json()["data"]
@@ -336,3 +348,32 @@ def test_default_metadata_and_opt_in_single_pdf_download(local):
     client.post("/api/workspace").raise_for_status()
     assert client.post(action, json={"consent": True}).status_code == 404
     assert client.get(f"/api/documents/{document_id}/file?download=true").status_code == 404
+
+
+def test_pdf_import_rolls_back_then_survives_restart(tmp_path, monkeypatch):
+    from doclab.service import Problem
+
+    def fail_guide(*args):
+        raise Problem(500, "guide_unavailable", "无法更新导读。")
+
+    with research_workspace(tmp_path, monkeypatch) as (client, app, _, _):
+        run = finished(client, create(client))
+        paper = next(p for p in run["papers"] if p["can_download"])
+        run_path = f'/api/research/{run["id"]}'
+        action = f'{run_path}/papers/{paper["id"]}/acquire'
+        with monkeypatch.context() as patch:
+            patch.setattr(workflow, "save_guide", fail_guide)
+            assert client.post(action, json={"consent": True}).status_code == 502
+        assert client.get("/api/documents").json()["data"] == []
+        assert not list(app.state.service.originals.iterdir())
+        assert all(p["document_id"] is None for p in client.get(run_path).json()["data"]["papers"])
+        document_id = client.post(action, json={"consent": True}).json()["data"]["document_id"]
+        token = client.cookies.get("doclab_workspace")
+
+    with TestClient(create_app(tmp_path / "data"), cookies={"doclab_workspace": token}) as restarted:
+        assert restarted.post("/api/workspace").status_code == 200
+        assert restarted.post(action, json={"consent": True}).json()["data"]["document_id"] == document_id
+        assert restarted.get(f"/api/documents/{document_id}/file").content.startswith(b"%PDF-")
+        docs = restarted.get("/api/documents", params={"folder": run["folder_id"],
+                                                      "tag": paper["evaluation"]["category"]}).json()["data"]
+        assert [doc["id"] for doc in docs] == [document_id]

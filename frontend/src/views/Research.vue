@@ -149,7 +149,7 @@ async function downloadPaper(paper: ResearchPaper) {
     paper.document_id = document_id
     paper.acquisition = { ...paper.acquisition, status: 'imported', reason: '开放 PDF 已关联到资料库' }
     window.location.assign(fileUrl(document_id, true))
-    downloadFeedback.value = '已请求浏览器下载 PDF。'
+    downloadFeedback.value = 'PDF 已保存到当前工作区的资料库，浏览器已收到下载请求。'
     void store.refreshLibrary().catch(() => {})
   } catch (cause) {
     if (run.value?.id === current.id) liveError.value = message(cause)
@@ -205,7 +205,7 @@ function saveEdit(paper: ResearchPaper, reset = false) {
           <legend>全文获取</legend>
           <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="metadata" /> 仅收集论文题录</label>
           <label class="research-check"><input v-model="form.download_policy" type="radio" name="download-policy" value="open_access" /> 自动获取开放 PDF 并导入资料库</label>
-          <p class="muted">调研结束后，可以逐篇下载到电脑。首次获取会将 PDF 导入资料库。</p>
+          <p class="muted">获取的 PDF 会保存在当前工作区的资料库，可按调研文件夹和论文分类标签查找。调研结束后也可以逐篇下载到电脑。</p>
         </fieldset>
         <details class="research-options">
           <summary>范围与资源设置</summary>
@@ -234,7 +234,7 @@ function saveEdit(paper: ResearchPaper, reset = false) {
       <section class="research-history" aria-labelledby="research-history">
         <h2 id="research-history">调研记录</h2>
         <p v-if="listLoading" role="status" class="muted">正在读取调研记录…</p>
-        <p v-else-if="!runs.length && !liveError" class="muted">暂无调研记录。</p>
+        <p v-else-if="!runs.length && !liveError" class="muted">当前工作区暂无调研记录。要查看之前的调研，请用原来的浏览器和访问地址打开 Noema。</p>
         <RouterLink v-for="item in runs" :key="item.id" class="research-record"
           :to="{ name: 'research', params: { id: item.id } }">
           <BookOpen :size="17" /><strong>{{ item.field }}</strong><span>{{ taskStatusNames[item.status] }} · {{ dateLabel(item.created_at) }}</span><ArrowUpRight :size="15" />

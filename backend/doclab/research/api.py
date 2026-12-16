@@ -16,7 +16,7 @@ from .acquisition import DownloadError, MAX_FILE
 from .assessment import RULE_VERSION, query_plan
 from .providers import normalize
 from .workflow import (MAX_ATTEMPTS, STAGES, import_location, limits, open_locations,
-                       paper_order, paper_rows, record_import, save_guide)
+                       paper_order, paper_rows, save_guide)
 
 router = APIRouter(prefix="/research")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
@@ -213,7 +213,6 @@ def acquire_paper(run_id: str, work_id: str, payload: PaperAcquisition, request:
     locations = open_locations(paper)
     if not locations:
         raise Problem(422, "open_pdf_unavailable", "数据源未提供受支持的开放 PDF 位置。")
-    folder_id = run.folder_id
     db.close()
 
     deadline = time.monotonic() + 45
@@ -243,21 +242,10 @@ def acquire_paper(run_id: str, work_id: str, payload: PaperAcquisition, request:
             if remaining <= 0:
                 break
             try:
-                document, url = import_location(service, key, paper, folder_id, location,
-                                                guard, remaining, consume, deadline)
+                document = import_location(service, key, paper, location, guard, remaining, consume, deadline)
             except (DownloadError, Problem) as error:
                 reason = error.message if isinstance(error, Problem) else str(error)
                 continue
-            with service.write_lock, service.sessions.begin() as current:
-                record = current.get(ResearchPaper, (run_id, work_id))
-                record.acquisition = {
-                    **record.acquisition, **record_import(current, key, work_id, document.id, location, url)
-                }
-                current_run = owned(current, ResearchRun, key, run_id)
-                if current_run.note_id and current_run.checkpoint["completed"] == len(STAGES):
-                    checkpoint = dict(current_run.checkpoint)
-                    save_guide(current, current_run, checkpoint, paper_rows(current, current_run))
-                    current_run.checkpoint = checkpoint
             return {"data": {"document_id": document.id}}
         raise Problem(502, "open_pdf_failed", f"无法获取开放 PDF。{reason}。")
     finally:

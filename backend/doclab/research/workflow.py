@@ -13,6 +13,7 @@ from threading import Event, Lock
 from sqlalchemy import select
 
 from ..assistant import prepare_document_index
+from ..dependencies import owned
 from ..documents import clean_name, pdf_name, store_pdf
 from ..models import Document, DocumentIndex, Folder, Note, ResearchPaper, ResearchRun, ScholarlyWork, Task, timestamp
 from ..service import ACTIVE_TASKS, Problem, check_queue
@@ -64,28 +65,40 @@ def open_locations(paper):
     return [item for item in paper.snapshot["pdfs"] if safe_location(item["url"])]
 
 
-def import_location(service, key, paper, folder_id, location, guard, remaining, consume, deadline):
+def import_location(service, key, paper, location, guard, remaining, consume, deadline):
     with TemporaryFile(dir=service.staging) as stream:
         url = fetch_pdf(location["url"], stream, guard, remaining, consume)
         guard()
         stream.seek(0)
         name = pdf_name(clean_name(paper.snapshot["title"], 165) + ".pdf")
-        labels = tuple(dict.fromkeys(label[:32] for label in (paper.assessment | paper.overrides)["tags"]))
+        def record_import(db, document):
+            run = owned(db, ResearchRun, key, paper.run_id)
+            work = owned(db, ScholarlyWork, key, paper.work_id)
+            record = db.get(ResearchPaper, (run.id, work.id))
+            if record is None:
+                raise Problem(404, "not_found", "找不到集合中的论文。")
+            work.document_id = document.id
+            record.acquisition = {
+                **record.acquisition, "status": "imported", "reason": "开放 PDF 已关联到资料库",
+                "url": url, "source": location["source"], "version": location["version"],
+                "license": location["license"], "sha256": document.sha256, "acquired_at": timestamp(),
+            }
+            if run.note_id and run.checkpoint["completed"] == len(STAGES):
+                checkpoint = dict(run.checkpoint)
+                save_guide(db, run, checkpoint, paper_rows(db, run))
+                run.checkpoint = checkpoint
+
         with service.sessions() as db:
-            document = store_pdf(service, db, key, name, stream, reuse_content=True, folder_id=folder_id,
-                                 deadline=deadline, labels=labels)
-    return document, url
-
-
-def record_import(db, key, work_id, document_id, location, url):
-    live = db.get(Document, document_id)
-    work = db.get(ScholarlyWork, work_id)
-    if not live or not work or live.workspace_id != key or work.workspace_id != key:
-        raise Problem(404, "not_found", "找不到已导入的文档。")
-    work.document_id = live.id
-    return {"status": "imported", "reason": "开放 PDF 已关联到资料库", "url": url,
-            "source": location["source"], "version": location["version"], "license": location["license"],
-            "sha256": live.sha256, "acquired_at": timestamp()}
+            run = owned(db, ResearchRun, key, paper.run_id)
+            record = db.get(ResearchPaper, (run.id, paper.work_id))
+            if record is None:
+                raise Problem(404, "not_found", "找不到集合中的论文。")
+            evaluation = record.assessment | record.overrides
+            labels = tuple(dict.fromkeys(label[:32] for label in (evaluation["category"], *evaluation["tags"])))
+            folder_id = run.folder_id
+        with service.sessions() as db:
+            return store_pdf(service, db, key, name, stream, reuse_content=True, folder_id=folder_id,
+                             deadline=deadline, labels=labels, on_store=record_import)
 
 
 def make_guide(run, checkpoint, rows):
@@ -454,7 +467,6 @@ class Job:
     def acquire(self):
         with self.service.sessions() as db:
             run = db.get(ResearchRun, self.id)
-            folder_id = run.folder_id
             papers = paper_rows(db, run)
         for paper, work in sorted(papers, key=paper_order):
             self.guard()
@@ -476,10 +488,8 @@ class Job:
                         self.update_acquisition(paper, "budget", "已用完本次下载字节额度")
                         break
                     try:
-                        doc, url = import_location(self.service, self.owner, paper, folder_id, location,
-                                                   self.guard, remaining, self.consume, self.until)
-                        self.update_acquisition(paper, "imported", "开放 PDF 已关联到资料库", document=doc, url=url,
-                                                location=location)
+                        import_location(self.service, self.owner, paper, location, self.guard,
+                                        remaining, self.consume, self.until)
                         break
                     except (DownloadError, Problem) as error:
                         reason = error.message if isinstance(error, Problem) else str(error)
@@ -493,16 +503,10 @@ class Job:
         self.state["usage"]["download_bytes"] += length
         self.state["totals"]["download_bytes"] += length
 
-    def update_acquisition(self, paper, status, reason, *, document=None, url=None, location=None):
+    def update_acquisition(self, paper, status, reason):
         with self.service.write_lock, self.service.sessions.begin() as db:
             record = db.get(ResearchPaper, (self.id, paper.work_id))
-            acquisition = {**record.acquisition, "status": status, "reason": reason}
-            if document:
-                try:
-                    acquisition.update(record_import(db, self.owner, paper.work_id, document.id, location, url))
-                except Problem as error:
-                    acquisition.update(status="failed", reason=error.message)
-            record.acquisition = acquisition
+            record.acquisition = {**record.acquisition, "status": status, "reason": reason}
 
     def finish(self):
         index_tasks = []

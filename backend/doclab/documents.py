@@ -65,7 +65,8 @@ def upload(request: Request, file: UploadFile = File(), key: str = Depends(owner
     return {"data": view(store_pdf(request.app.state.service, db, key, name, file.file))}
 
 
-def store_pdf(service, db, key, name, source, document_id=None, *, reuse_content=False, folder_id=None, labels=(), deadline=None):
+def store_pdf(service, db, key, name, source, document_id=None, *, reuse_content=False,
+              folder_id=None, labels=(), deadline=None, on_store=None):
     document_id = document_id or identifier()
     staged = service.staging / f"{identifier()}.upload"
     target = service.originals / document_id
@@ -95,7 +96,8 @@ def store_pdf(service, db, key, name, source, document_id=None, *, reuse_content
                 document = db.scalar(select(Document).where(
                     Document.workspace_id == key, Document.sha256 == checksum,
                 ).order_by(Document.created_at, Document.id).limit(1))
-            if document is None:
+            created = document is None
+            if created:
                 document = Document(id=document_id, workspace_id=key, name=name, size=size, pages=pages,
                                     folder_id=folder_id, sha256=checksum)
                 staged.replace(target)
@@ -110,9 +112,12 @@ def store_pdf(service, db, key, name, source, document_id=None, *, reuse_content
                         db.add(tag)
                     if tag not in document.tags:
                         document.tags.append(tag)
+                if on_store:
+                    on_store(db, document)
                 db.commit()
             except Exception:
-                target.unlink(missing_ok=True)
+                if created:
+                    target.unlink(missing_ok=True)
                 raise
             return document
     finally:
